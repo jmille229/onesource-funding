@@ -10,7 +10,7 @@ import { api, apiError, formatCurrency, formatDate, todayISO } from '../../lib/a
 import { factoredInvoiceRef } from '@constructpm/shared';
 import { FundingApplicationCard } from '../../components/FundingApplicationCard';
 import { FUNDING_BADGE, FUNDING_LABEL, downloadAttachment, useInvoiceSummary } from '../../lib/invoices';
-import { ADVANCE_MAX, ADVANCE_TYPICAL } from '../../lib/funding';
+import { advanceRange, ADVANCE_RATE_TEXT, FUNDING_TERMS, MIN_PAID_FOR_AVERAGE, RECOURSE_NOTE } from '../../lib/funding';
 import { downloadCsv } from '../../lib/download';
 import { useAuthStore } from '../../stores/auth.store';
 import { InvoiceDrawer } from '../../components/invoices/InvoiceDrawer';
@@ -24,7 +24,7 @@ import { LogInvoiceModal } from '../../components/invoices/LogInvoiceModal';
  *   Statements       a period's activity, as CSV or a printable statement
  *   Insights         volume and cost over time, and how each agency pays
  *
- * A company that doesn't factor sees "Get paid now" here instead.
+ * A company that doesn't factor sees "Get paid early" here instead.
  */
 
 const STATUS: Record<string, { label: string; badge: string }> = {
@@ -205,7 +205,7 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
           <CheckCircle2 className="w-5 h-5 text-green-600 flex-shrink-0" />
           <p className="flex-1 text-sm text-slate-700">
             <strong className="text-slate-900">{readyCount} approved invoice{readyCount === 1 ? '' : 's'}</strong>{' '}
-            ({formatCurrency(readyTotal)}) ready to fund — up to {formatCurrency(readyTotal * ADVANCE_MAX)}.
+            ({formatCurrency(readyTotal)}) ready to fund — {advanceRange(readyTotal)} in advances.
           </p>
           <span className="text-sm font-medium text-brand-600">Choose which →</span>
         </Link>
@@ -910,22 +910,27 @@ function OnboardingDocuments() {
 // ─── Not a client yet ─────────────────────────────────────────────────────────
 
 /**
- * "Get paid now" — the Funding page for a company that doesn't factor yet.
+ * "Get paid early" — the Funding page for a company that doesn't factor yet.
  * Leads with their own numbers: what the agencies have approved and not paid,
- * and what One Source could advance on it today.
+ * what One Source could advance on it, and how long their agencies actually
+ * take. The terms are plain, recourse included, before anyone applies.
  */
 function GetPaidNow() {
   const { data: sm } = useInvoiceSummary();
   const approvedTotal = sm?.approved_unfunded_amount ?? 0;
   const approvedCount = sm?.approved_unfunded_count ?? 0;
   const waiting = sm?.awaiting_amount ?? 0;
+  const waitDays = (sm?.paid_sample ?? 0) >= MIN_PAID_FOR_AVERAGE ? sm?.avg_days_to_pay ?? null : null;
 
   return (
     <div className="page max-w-4xl mx-auto">
-      <h1>Get paid now</h1>
+      <h1>Get paid early on approved invoices</h1>
       <p className="text-sm text-slate-500 mt-0.5">
-        Stop waiting 30, 60 or 90+ days on agencies. One Source advances up to 90% of an approved invoice,
-        often the same day.
+        {waitDays
+          ? <>Your agencies have taken <strong className="text-slate-700">{waitDays} days</strong> on average to pay you
+              (your last {sm?.paid_sample} paid invoices). </>
+          : 'Stop waiting 30, 60 or 90+ days on agencies. '}
+        One Source advances {ADVANCE_RATE_TEXT} of an approved invoice, often the same day.
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
@@ -934,8 +939,8 @@ function GetPaidNow() {
           <p className="text-2xl font-bold tabular-nums mt-1">{formatCurrency(approvedTotal)}</p>
           <p className="text-sm text-slate-700 mt-1">
             {approvedTotal > 0
-              ? <>Up to <strong className="tabular-nums">{formatCurrency(approvedTotal * ADVANCE_MAX)}</strong> could be in your account now
-                 ({approvedCount} invoice{approvedCount === 1 ? '' : 's'}).</>
+              ? <><strong className="tabular-nums">{advanceRange(approvedTotal)}</strong> of it could be in your account,
+                 often the same day ({approvedCount} invoice{approvedCount === 1 ? '' : 's'}).</>
               : 'Mark invoices approved in Invoices as agencies approve them, and they show up here.'}
           </p>
         </div>
@@ -956,7 +961,7 @@ function GetPaidNow() {
           <li className="flex gap-2">
             <Zap className="w-5 h-5 text-emerald-600 flex-shrink-0" />
             <span><strong className="text-slate-800">Request funding from the invoice.</strong> One Source advances
-              {' '}{Math.round(ADVANCE_TYPICAL * 100)}–{Math.round(ADVANCE_MAX * 100)}%, often the same day.</span>
+              {' '}{ADVANCE_RATE_TEXT}, often the same day.</span>
           </li>
           <li className="flex gap-2">
             <PiggyBank className="w-5 h-5 text-emerald-600 flex-shrink-0" />
@@ -964,9 +969,11 @@ function GetPaidNow() {
               less a fee, and the invoice is marked paid for you.</span>
           </li>
         </ol>
-        <p className="text-xs text-slate-500 mt-4">
-          You choose invoice by invoice. Anything you don&rsquo;t fund stays exactly as it is.
-        </p>
+        <div className="text-xs text-slate-500 mt-4 space-y-1">
+          <p>You choose invoice by invoice. Anything you don&rsquo;t fund stays exactly as it is.</p>
+          <p>{RECOURSE_NOTE} Your fees are set out in your agreement before you fund anything.</p>
+          <p className="font-medium text-slate-600">{FUNDING_TERMS}.</p>
+        </div>
       </div>
 
       <div className="card p-5 sm:p-6 mt-4">

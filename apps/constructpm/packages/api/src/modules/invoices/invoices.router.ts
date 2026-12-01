@@ -179,7 +179,8 @@ invoicesRouter.get('/summary', asyncHandler(async (req, res) => {
              EXISTS (SELECT 1 FROM factored_invoices fi WHERE fi.invoice_id = i.id
                       AND fi.status IN ('pending','advanced')) AS funded_open,
              (${FUNDING_VIEW.eligible}) AS eligible
-        FROM invoices i WHERE i.deleted_at IS NULL)
+        FROM invoices i WHERE i.deleted_at IS NULL),
+    pay AS (SELECT invoice_id, MAX(paid_on) AS last_paid FROM invoice_payments GROUP BY invoice_id)
     SELECT
       COUNT(*)::int AS total_count,
       COUNT(*) FILTER (WHERE status NOT IN ('draft','paid','void'))::int AS outstanding_count,
@@ -204,7 +205,18 @@ invoicesRouter.get('/summary', asyncHandler(async (req, res) => {
       COUNT(*) FILTER (WHERE status = 'returned')::int AS returned_count,
       COUNT(*) FILTER (WHERE status = 'draft')::int AS draft_count,
       COALESCE(SUM(total) FILTER (WHERE status NOT IN ('draft','void')
-                        AND date_trunc('month', issue_date) = date_trunc('month', CURRENT_DATE)), 0)::float AS billed_this_month
+                        AND date_trunc('month', issue_date) = date_trunc('month', CURRENT_DATE)), 0)::float AS billed_this_month,
+      -- How long agencies have actually taken to pay this company: submitted (or
+      -- issued) to the last payment, over invoices paid in full in the last year.
+      -- The funding pitch quotes it back to them; shown only with a few behind it.
+      (SELECT ROUND(AVG(p.last_paid - COALESCE(i.submitted_on, i.issue_date)))::int
+         FROM inv i JOIN pay p ON p.invoice_id = i.id
+        WHERE i.status = 'paid' AND p.last_paid >= CURRENT_DATE - 365
+          AND p.last_paid >= COALESCE(i.submitted_on, i.issue_date)) AS avg_days_to_pay,
+      (SELECT COUNT(*)::int
+         FROM inv i JOIN pay p ON p.invoice_id = i.id
+        WHERE i.status = 'paid' AND p.last_paid >= CURRENT_DATE - 365
+          AND p.last_paid >= COALESCE(i.submitted_on, i.issue_date)) AS paid_sample
     FROM inv`);
   res.json({ data: r.rows[0] });
 }));

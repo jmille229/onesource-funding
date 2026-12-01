@@ -143,6 +143,8 @@ export interface InvoiceSummary {
   past_due_count: number; past_due_amount: number;
   returned_count: number; draft_count: number;
   billed_this_month: number;
+  /** Average days from submitted to paid over the last year's paid invoices, and how many that's from. */
+  avg_days_to_pay: number | null; paid_sample: number;
 }
 
 export function useInvoiceSummary() {

@@ -6,9 +6,10 @@ import {
   LogOut, Menu, X, Banknote, Settings,
 } from 'lucide-react';
 import { useAuthStore } from '../../stores/auth.store';
-import { api, apiError } from '../../lib/api';
+import { api, apiError, formatCurrency } from '../../lib/api';
 import { toast } from 'sonner';
 import { useFundingAccount } from '../../lib/funding';
+import { useInvoiceSummary } from '../../lib/invoices';
 import { LedgerMark } from '../brand/LedgerMark';
 import { clsx } from 'clsx';
 
@@ -48,8 +49,8 @@ const nav: { to: string; icon: typeof FileText; label: string; roles?: string[] 
   { to: '/jobs',      icon: FolderKanban,    label: 'Jobs' },
   // Funding shows the company's factoring position, so it is limited to the
   // finance-facing roles. The API enforces the same set independently. It is
-  // "Funding" for a company that factors and "Get paid now" for one that
-  // doesn't yet (see SidebarContent).
+  // "Funding" for a company that factors and "Get paid early" for one that
+  // doesn't yet (see SidebarContent) — "early", not "now": they set up first.
   { to: '/funding',   icon: Banknote,        label: 'Funding',
     roles: ['owner', 'admin', 'accountant'] },
   { to: '/contacts',  icon: Users,           label: 'Contacts' },
@@ -61,6 +62,10 @@ const nav: { to: string; icon: typeof FileText; label: string; roles?: string[] 
 function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Workspace | null }) {
   const { user, logout } = useAuthStore();
   const funding = useFundingAccount();
+  // Their own approved invoices still waiting on agencies: the badge on the
+  // way in, when there is any. Shared with the dashboard's query.
+  const { data: summary } = useInvoiceSummary();
+  const waiting = funding.isProspect ? (summary?.approved_unfunded_amount ?? 0) : 0;
   // Funding is part of the product only for a company that factors. Everyone
   // else sees the way in instead, and nothing while that's being worked out.
   // Reports is job costing: it shows once the company has a job.
@@ -68,7 +73,7 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
     .filter((n) => n.to !== '/reports' || ws?.hasJobs)
     .filter((n) => n.to !== '/funding' || funding.isClient || funding.isProspect)
     .map((n) => (n.to === '/funding' && !funding.isClient
-      ? { ...n, label: 'Get paid now', invite: true } : { ...n, invite: false }));
+      ? { ...n, label: 'Get paid early', invite: true } : { ...n, invite: false }));
 
   return (
     <>
@@ -96,9 +101,12 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
           >
             <Icon className="w-4 h-4 flex-shrink-0" />
             <span className="whitespace-nowrap">{label}</span>
-            {invite && (
-              <span className="ml-auto whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                Up to 90%
+            {invite && waiting > 0 && (
+              /* Just the amount: "Get paid early · $20K". The sidebar is narrow,
+                 and the page itself says what it is. */
+              <span className="ml-auto whitespace-nowrap rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300"
+                    title="Approved invoices still waiting on the agency to pay">
+                {formatCurrency(waiting, { short: true })}
               </span>
             )}
           </NavLink>

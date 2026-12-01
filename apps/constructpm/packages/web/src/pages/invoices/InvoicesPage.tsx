@@ -12,7 +12,7 @@ import {
 } from '../../lib/invoices';
 
 const PAGE_SIZE = 100;
-import { useFundingAccount, ADVANCE_MAX, dismiss, dismissedRecently } from '../../lib/funding';
+import { useFundingAccount, advanceRange, ADVANCE_RATE_TEXT, MIN_PAID_FOR_AVERAGE, dismiss, dismissedRecently } from '../../lib/funding';
 import { LogInvoiceModal } from '../../components/invoices/LogInvoiceModal';
 import { InvoiceDrawer } from '../../components/invoices/InvoiceDrawer';
 import { InvoiceActionModal, type ActionInvoice } from '../../components/invoices/InvoiceActionModal';
@@ -139,6 +139,8 @@ export function InvoicesPage() {
   const showBanner = funding.isProspect && !bannerHidden && anyInvoices;
   const approvedWaitingTotal = summary?.approved_unfunded_amount ?? 0;
   const approvedWaitingCount = summary?.approved_unfunded_count ?? 0;
+  // How long their agencies actually take, once there are enough paid invoices to say.
+  const waitDays = (summary?.paid_sample ?? 0) >= MIN_PAID_FOR_AVERAGE ? summary?.avg_days_to_pay ?? null : null;
 
   return (
     <div className="page max-w-7xl mx-auto space-y-5">
@@ -175,22 +177,22 @@ export function InvoicesPage() {
                     {approvedWaitingCount > 1 ? ` (${approvedWaitingCount} invoices)` : ''}.
                   </p>
                   <p className="text-sm text-slate-600 mt-0.5">
-                    One Source can advance up to {formatCurrency(approvedWaitingTotal * ADVANCE_MAX)} of it now —
-                    often the same day — instead of you waiting 30, 60 or 90+ days.
+                    One Source can advance {advanceRange(approvedWaitingTotal)} of it — often the same day — instead of you
+                    waiting {waitDays ? `the ${waitDays} days your agencies usually take` : '30, 60 or 90+ days'}.
                   </p>
                 </>
               ) : (
                 <>
                   <p className="font-semibold text-slate-900">Tired of waiting on agencies to pay?</p>
                   <p className="text-sm text-slate-600 mt-0.5">
-                    Once an agency approves an invoice, One Source can advance up to 90% of it —
+                    Once an agency approves an invoice, One Source can advance {ADVANCE_RATE_TEXT} of it —
                     often the same day.
                   </p>
                 </>
               )}
             </div>
             <Link to="/funding" className="btn bg-emerald-600 text-white hover:bg-emerald-700 btn-sm whitespace-nowrap self-start sm:self-center">
-              Get paid now <ArrowRight className="w-4 h-4" />
+              Get paid early <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>

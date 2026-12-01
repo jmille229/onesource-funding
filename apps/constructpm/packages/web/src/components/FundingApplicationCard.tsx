@@ -5,6 +5,7 @@ import { AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Loader2 } from 'l
 import { toast } from 'sonner';
 import { api, apiError, formatDate } from '../lib/api';
 import type { Requirement } from '../lib/apply-api';
+import { FUNDING_TERMS } from '../lib/funding';
 import { OS_PHONE, OS_PHONE_TEL } from '../pages/apply/shared';
 
 /** This company's latest funding application (V024), as GET /factoring/application returns it. */
@@ -17,9 +18,9 @@ export interface LedgerApplication {
 export const fundingApplicationKey = ['funding-application'] as const;
 
 /**
- * Applying for funding from inside the app: the same application as
+ * Setting up funding from inside the app: the same application as
  * apply.os-funding.com, started here, prefilled from the account, and saved as
- * they go. Shows where it stands — not started, started, sent back for more,
+ * they go. ("Set up funding", not "apply": it's a one-time setup, not a loan.) Shows where it stands — not started, started, sent back for more,
  * or with One Source — with the one thing to do next.
  */
 export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void }) {
@@ -103,12 +104,12 @@ export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void
     );
   }
 
-  // Not started (or a past one was closed): start one.
+  // Not started (or a past one was closed): set up.
   const needed = (reqs ?? []).filter((r) => r.required).map((r) => r.label);
   return (
     <div className="space-y-3">
       <div>
-        <p className="font-semibold text-slate-900">Apply for funding</p>
+        <p className="font-semibold text-slate-900">Set up once, then get paid early on any approved invoice</p>
         <p className="text-sm text-slate-600 mt-0.5">
           One application, filled in here and saved as you go: your business, the agencies you bill
           {needed.length ? ', and a few documents' : ''}. We’ve filled in what we already know from your account.
@@ -122,9 +123,12 @@ export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void
           </p>
         )}
       </div>
-      <button className="btn-primary" onClick={() => void start()} disabled={starting}>
-        {starting && <Loader2 className="w-4 h-4 animate-spin" />} Start your application <ArrowRight className="w-4 h-4" />
-      </button>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+        <button className="btn-primary self-start" onClick={() => void start()} disabled={starting}>
+          {starting && <Loader2 className="w-4 h-4 animate-spin" />} Set up funding <ArrowRight className="w-4 h-4" />
+        </button>
+        <p className="text-xs text-slate-500">{FUNDING_TERMS}</p>
+      </div>
     </div>
   );
 }

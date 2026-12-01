@@ -7,14 +7,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DOC_TYPES, DOC_TYPE_LABELS, SUBMISSION_METHOD_LABELS, type DocType, type SubmissionMethod } from '@constructpm/shared';
-import { api, apiError, formatCurrency, formatDate } from '../../lib/api';
+import { api, apiError, formatCurrency, formatDate, todayISO } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth.store';
 import {
   type InvoiceAction, type InvoiceDocument, invoiceStatusBadge, invoiceStatusLabel, isAwaitingAgency,
   nextAction, uploadInvoiceDocument, downloadAttachment, canEditInvoices, canRecordPayments,
   canVoid, FUNDING_BADGE, FUNDING_LABEL, daysSince, isFundedOpen, fundedBadge,
 } from '../../lib/invoices';
-import { useFundingAccount, ADVANCE_MAX } from '../../lib/funding';
+import { useFundingAccount, advanceRange, ADVANCE_RATE_TEXT } from '../../lib/funding';
 import { InvoiceActionModal, type ActionInvoice } from './InvoiceActionModal';
 import { RequestFundingModal } from '../RequestFundingModal';
 
@@ -273,9 +273,9 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
                   <Banknote className="w-4 h-4 text-emerald-700" /> Get paid on this invoice now
                 </p>
                 <p className="text-sm text-slate-700 mt-1">
-                  The agency has approved it. One Source can advance up to{' '}
-                  <strong className="tabular-nums">{formatCurrency(Number(inv.balance_due) * ADVANCE_MAX)}</strong>{' '}
-                  — often the same day — instead of you waiting on the agency.
+                  {inv.customer_name ?? 'The agency'} approved it{approvedAgo(inv.approved_on)}. One Source can advance{' '}
+                  <strong className="tabular-nums">{advanceRange(Number(inv.balance_due))}</strong>{' '}
+                  of it — often the same day — instead of you waiting on the agency.
                 </p>
                 <button className="btn btn-sm mt-3 bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => setRequesting(true)}>
                   Get paid now <ArrowRight className="w-4 h-4" />
@@ -285,7 +285,7 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
             {funding.isProspect && !inv.funded_id && isAwaitingAgency(inv.status) && (
               <p className="text-sm text-slate-500 flex items-start gap-2">
                 <Banknote className="w-4 h-4 mt-0.5 text-emerald-600 flex-shrink-0" />
-                Once the agency approves this invoice, One Source can advance up to 90% of it.
+                Once the agency approves this invoice, One Source can advance {ADVANCE_RATE_TEXT} of it.
               </p>
             )}
 
@@ -473,4 +473,13 @@ function FundedPanel({ factoredId }: { factoredId: string }) {
       )}
     </section>
   );
+}
+
+/** " 12 days ago" / " today" / " yesterday" after "approved it", or nothing without a date. */
+function approvedAgo(on: string | null): string {
+  if (!on) return '';
+  const days = Math.round((Date.parse(todayISO()) - Date.parse(on.slice(0, 10))) / 86_400_000);
+  if (days <= 0) return ' today';
+  if (days === 1) return ' yesterday';
+  return ` ${days} days ago`;
 }

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { DOC_TYPE_LABELS, isApprovalDocType, type DocType } from '@constructpm/shared';
 import { api, apiError, formatCurrency } from '../lib/api';
 import { uploadInvoiceDocument } from '../lib/invoices';
-import { ADVANCE_MAX } from '../lib/funding';
+import { advanceRange } from '../lib/funding';
 import { FundingApplicationCard } from './FundingApplicationCard';
 
 interface Props {
@@ -219,7 +219,7 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
               <p className="text-sm text-slate-600">The agency approved {invoice.invoice_number}. One Source can advance</p>
               <p className="text-2xl font-bold tabular-nums text-slate-900">
-                up to {formatCurrency(Number(invoice.total) * ADVANCE_MAX)}
+                {advanceRange(Number(invoice.total))}
               </p>
               <p className="text-sm text-slate-600">
                 on it — often the same day — and send the rest, less a fee, when the agency pays.
