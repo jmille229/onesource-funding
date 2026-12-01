@@ -9,7 +9,7 @@ import { api, formatCurrency, formatDate } from '../lib/api';
 import { useAuthStore } from '../stores/auth.store';
 import type { Job } from '@constructpm/shared';
 import { invoiceStatusBadge, invoiceStatusLabel, fundedBadge, useInvoiceSummary, type InvoiceSummary } from '../lib/invoices';
-import { useFundingAccount, ADVANCE_MAX } from '../lib/funding';
+import { useFundingAccount, advanceRange } from '../lib/funding';
 import { useWorkspace } from '../components/layout/AppLayout';
 import { InvoiceDrawer } from '../components/invoices/InvoiceDrawer';
 import { leftToBill, billedPct } from '../lib/jobs';
@@ -63,7 +63,7 @@ export function DashboardPage() {
     text: `${n('slow_count')} waiting over ${SLOW_APPROVAL_DAYS} days for approval`, sub: 'Worth a call to the agency', to: '/invoices?status=sent' });
   if (funding.isActive && n('eligible_count')) attention.push({ key: 'fund', icon: Banknote, tone: 'text-green-600',
     text: `${n('eligible_count')} approved invoice${n('eligible_count') === 1 ? '' : 's'} ready to fund`,
-    sub: `Up to ${formatCurrency(n('eligible_amount') * ADVANCE_MAX)}`, to: '/invoices?view=eligible' });
+    sub: `${advanceRange(n('eligible_amount'))} to fund`, to: '/invoices?view=eligible' });
   if (n('draft_count')) attention.push({ key: 'drafts', icon: FileEdit, tone: 'text-slate-500',
     text: `${n('draft_count')} not submitted yet`, sub: 'Mark them submitted once billed', to: '/invoices?status=draft' });
 
@@ -91,11 +91,11 @@ export function DashboardPage() {
               {formatCurrency(n('approved_unfunded_amount'))} approved by agencies and not yet paid
             </p>
             <p className="text-sm text-slate-600">
-              Get up to {formatCurrency(n('approved_unfunded_amount') * ADVANCE_MAX)} of it now with One Source — often the same day.
+              One Source can advance {advanceRange(n('approved_unfunded_amount'))} of it — often the same day.
             </p>
           </div>
           <span className="btn btn-sm bg-emerald-600 text-white self-start sm:self-center">
-            Get paid now <ArrowRight className="w-4 h-4" />
+            Get paid early <ArrowRight className="w-4 h-4" />
           </span>
         </Link>
       )}

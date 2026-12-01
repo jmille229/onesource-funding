@@ -6,7 +6,7 @@ import { SUBMISSION_METHODS, SUBMISSION_METHOD_LABELS } from '@constructpm/share
 import { ContactPicker } from '../ContactPicker';
 import { api, apiError, formatCurrency, todayISO } from '../../lib/api';
 import { uploadInvoiceDocument, canSeeFunding } from '../../lib/invoices';
-import { useFundingAccount, ADVANCE_MAX } from '../../lib/funding';
+import { useFundingAccount, advanceRange, ADVANCE_RATE_TEXT } from '../../lib/funding';
 import { useAuthStore } from '../../stores/auth.store';
 import { RequestFundingModal } from '../RequestFundingModal';
 import { canCreateJobs } from '../../lib/jobs';
@@ -289,8 +289,8 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
                     {funding.isActive ? 'Fund this invoice with One Source' : 'Get paid on this invoice now'}
                   </span>
                   <span className="text-slate-600">
-                    {fundAmount > 0 ? `Up to ${formatCurrency(fundAmount * ADVANCE_MAX)}, often the same day. ` : 'Up to 90%, often the same day. '}
-                    {funding.isActive ? 'Next you’ll attach the agency’s approval.' : 'Next, tell us where to reach you.'}
+                    {fundAmount > 0 ? `${advanceRange(fundAmount)} of it, often the same day. ` : `${ADVANCE_RATE_TEXT[0]!.toUpperCase()}${ADVANCE_RATE_TEXT.slice(1)} of it, often the same day. `}
+                    {funding.isActive ? 'Next you’ll attach the agency’s approval.' : 'Next, set up funding — no cost to apply.'}
                   </span>
                 </span>
               </label>
