@@ -8,7 +8,7 @@ import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import { api, apiError, formatCurrency, formatDate, todayISO } from '../../lib/api';
 import { factoredInvoiceRef } from '@constructpm/shared';
-import { FundingOnboardingForm } from '../../components/FundingOnboardingForm';
+import { FundingApplicationCard } from '../../components/FundingApplicationCard';
 import { FUNDING_BADGE, FUNDING_LABEL, downloadAttachment, useInvoiceSummary } from '../../lib/invoices';
 import { ADVANCE_MAX, ADVANCE_TYPICAL } from '../../lib/funding';
 import { downloadCsv } from '../../lib/download';
@@ -970,9 +970,7 @@ function GetPaidNow() {
       </div>
 
       <div className="card p-5 sm:p-6 mt-4">
-        <p className="font-semibold text-slate-900">Set up funding</p>
-        <p className="text-sm text-slate-500 mt-0.5 mb-4">Tell us where to reach you. No commitment.</p>
-        <FundingOnboardingForm showIntro={false} />
+        <FundingApplicationCard />
       </div>
     </div>
   );

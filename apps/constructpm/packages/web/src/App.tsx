@@ -23,6 +23,7 @@ import { AccountPage } from './pages/settings/AccountPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SettingsPage } from './pages/settings/SettingsPage';
 import { FactoringPage } from './pages/factoring/FactoringPage';
+import { FundingApplicationPage } from './pages/factoring/FundingApplicationPage';
 import { AdminConsolePage } from './pages/admin/AdminConsolePage';
 import { ApplyPage } from './pages/apply/ApplyPage';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
@@ -105,6 +106,7 @@ function SoftwareApp() {
             <Route path="contacts" element={<ContactsPage />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="funding" element={<FactoringPage />} />
+            <Route path="funding/apply" element={<FundingApplicationPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="account" element={<AccountPage />} />
           </Route>

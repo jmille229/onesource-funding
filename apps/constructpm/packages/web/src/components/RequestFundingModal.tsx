@@ -6,7 +6,7 @@ import { DOC_TYPE_LABELS, isApprovalDocType, type DocType } from '@constructpm/s
 import { api, apiError, formatCurrency } from '../lib/api';
 import { uploadInvoiceDocument } from '../lib/invoices';
 import { ADVANCE_MAX } from '../lib/funding';
-import { FundingOnboardingForm } from './FundingOnboardingForm';
+import { FundingApplicationCard } from './FundingApplicationCard';
 
 interface Props {
   invoice: { id: string; invoice_number: string; total: string | number; customer_name?: string };
@@ -23,7 +23,7 @@ interface Props {
  *                  invoice, and lets the client attach what's missing. Every
  *                  document on the invoice goes with the request — nothing is
  *                  uploaded twice.
- *   not a client → an onboarding enquiry instead, prefilled from their account.
+ *   not a client → the funding application: start it, or pick it up where they left off.
  */
 export function RequestFundingModal({ invoice, onClose }: Props) {
   const qc = useQueryClient();
@@ -213,8 +213,8 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
           </div>
         )}
 
-        {/* ── Not a client yet: onboarding enquiry ────────────────────────── */}
-        {!isLoading && !isClient && (
+        {/* ── Not a client yet: the funding application ───────────────────── */}
+        {!isLoading && !isClient && !summary?.enabled && (
           <div className="p-5 space-y-4">
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
               <p className="text-sm text-slate-600">The agency approved {invoice.invoice_number}. One Source can advance</p>
@@ -225,7 +225,18 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
                 on it — often the same day — and send the rest, less a fee, when the agency pays.
               </p>
             </div>
-            <FundingOnboardingForm invoiceId={invoice.id} onDone={onClose} showIntro={false} />
+            <FundingApplicationCard onNavigate={onClose} />
+          </div>
+        )}
+
+        {/* ── A client not active yet, or on hold ──────────────────────────── */}
+        {!isLoading && !isClient && summary?.enabled && (
+          <div className="p-5">
+            <p className="text-sm text-slate-700">
+              {summary?.status === 'prospect'
+                ? 'One Source is still setting up your funding account. You’ll be able to request funding as soon as it’s active.'
+                : 'Funding is on hold for your account right now, so new requests can’t be sent. Call One Source to talk it through.'}
+            </p>
           </div>
         )}
       </div>

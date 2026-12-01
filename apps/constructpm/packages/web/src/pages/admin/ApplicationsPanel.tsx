@@ -40,6 +40,8 @@ interface QueueRow {
   contact_first_name: string; contact_last_name: string; contact_email: string; contact_phone: string | null;
   monthly_volume: string | null; submitted_at: string | null; created_at: string; updated_at: string;
   document_count: string; missing_count: number;
+  /** Applied from inside One Source Ledger (V024): this company already uses the app. */
+  source_company_id: string | null; source_company_name: string | null;
 }
 
 export function ApplicationsPanel() {
@@ -118,6 +120,7 @@ export function ApplicationsPanel() {
                     {r.legal_name}
                   </button>
                   {r.dba && <span className="text-xs text-slate-500 ml-1.5">dba {r.dba}</span>}
+                  {r.source_company_id && <span className="badge-blue ml-1.5" title="Applied from inside One Source Ledger">In-app</span>}
                 </td>
                 <td className="table-cell">{r.contact_first_name} {r.contact_last_name}</td>
                 <td className="table-cell"><span className={STATUS_BADGE[r.status] ?? 'badge-gray'}>{statusLabel(r.status)}</span></td>
@@ -216,6 +219,12 @@ function ApplicationDetail({ id, onBack }: { id: string; onBack: () => void }) {
               {s('submitted_at') && ` · submitted ${formatDate(s('submitted_at'))}`}
               {s('reviewed_at') && ` · decided ${formatDate(s('reviewed_at'))}`}
             </p>
+            {s('source_company_id') && (
+              <p className="text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-md px-2.5 py-1.5 mt-2 inline-block">
+                Applied from inside One Source Ledger{s('source_company_name') ? <> as <strong>{s('source_company_name')}</strong></> : ''}.
+                They come back to it by signing in, not with a private link.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 lg:justify-end">
             {status === 'submitted' && (
@@ -226,7 +235,7 @@ function ApplicationDetail({ id, onBack }: { id: string; onBack: () => void }) {
               <button className="btn-secondary" onClick={() => setPanel(panel === 'decline' ? null : 'decline')}>Decline</button>
               <button className="btn-primary" onClick={() => setPanel(panel === 'approve' ? null : 'approve')}>Approve</button>
             </>}
-            {(status === 'draft' || open) && (
+            {(status === 'draft' || open) && !s('source_company_id') && (
               <button className="btn-ghost" disabled={action.isPending}
                       onClick={() => { if (window.confirm('Make a new link to this application? The applicant’s current link will stop working.')) action.mutate('resume-link'); }}>
                 New applicant link
@@ -265,13 +274,15 @@ function ApplicationDetail({ id, onBack }: { id: string; onBack: () => void }) {
       {panel === 'request' && (
         <RequestMorePanel id={id} detail={data} onDone={(url) => {
           setPanel(null); refresh();
-          setLink({ label: 'Link for the applicant', url, note: 'Emailed to them if email is set up — send it yourself if not. Their previous link no longer works.' });
+          setLink(s('source_company_id')
+            ? { label: 'Where they add it', url, note: 'Emailed to them if email is set up. They sign in to One Source Ledger and open Funding.' }
+            : { label: 'Link for the applicant', url, note: 'Emailed to them if email is set up — send it yourself if not. Their previous link no longer works.' });
         }} onCancel={() => setPanel(null)} />
       )}
       {panel === 'decline' && <DeclinePanel id={id} onDone={() => { setPanel(null); refresh(); }} onCancel={() => setPanel(null)} />}
       {panel === 'approve' && (
         <ApprovePanel id={id} missingCount={missingCount} email={s('contact_email') ?? ''}
-          existing={data.existing_login}
+          existing={data.existing_login} sourceCompany={s('source_company_id') ? (s('source_company_name') ?? 'their company') : null}
           onDone={(r) => {
             setPanel(null); refresh();
             if (r.invite_link) {
@@ -514,8 +525,10 @@ function DeclinePanel({ id, onDone, onCancel }: { id: string; onDone: () => void
   );
 }
 
-function ApprovePanel({ id, missingCount, email, existing, onDone, onCancel }: {
+function ApprovePanel({ id, missingCount, email, existing, sourceCompany, onDone, onCancel }: {
   id: string; missingCount: number; email: string; existing: Detail['existing_login'];
+  /** Applied from inside One Source Ledger: the company funding is turned on for. */
+  sourceCompany: string | null;
   onDone: (r: { created_login: boolean; invite_link: string | null }) => void; onCancel: () => void;
 }) {
   const { data: schedules } = useQuery<{ id: string; name: string; advance_rate?: string }[]>({
@@ -541,9 +554,12 @@ function ApprovePanel({ id, missingCount, email, existing, onDone, onCancel }: {
       <div>
         <h3>Approve</h3>
         <p className="text-sm text-slate-500 mt-0.5">
-          Creates their company and a login for <strong>{email}</strong> (or links an existing One Source Ledger login
-          with that email), makes them an active funding client, and files their documents with the account.
-          They sign in to One Source Ledger to log invoices and request funding.
+          {sourceCompany
+            ? <>Turns funding on for <strong>{sourceCompany}</strong>, the One Source Ledger account they applied from,
+                and files their documents there. They keep their login and invoices; no new login is created.</>
+            : <>Creates their company and a login for <strong>{email}</strong> (or links an existing One Source Ledger login
+                with that email), makes them an active funding client, and files their documents with the account.
+                They sign in to One Source Ledger to log invoices and request funding.</>}
         </p>
       </div>
       {existing && (
@@ -577,7 +593,8 @@ function ApprovePanel({ id, missingCount, email, existing, onDone, onCancel }: {
       <div className="flex gap-2">
         <button className="btn-primary" disabled={approve.isPending}>
           {approve.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-          {existing ? `Approve and turn on funding for ${existing.company_name}` : 'Approve and create login'}
+          {sourceCompany ? `Approve and turn on funding for ${sourceCompany}`
+            : existing ? `Approve and turn on funding for ${existing.company_name}` : 'Approve and create login'}
         </button>
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
       </div>

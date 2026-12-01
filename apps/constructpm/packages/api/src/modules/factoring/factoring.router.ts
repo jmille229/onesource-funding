@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { readPool, createRlsClient, withTransaction } from '../../lib/db.js';
 import { parsePagination } from '../../lib/pagination.js';
@@ -410,61 +411,66 @@ factoringRouter.patch('/requests/:id/withdraw', requireRole(...FINANCE_ROLES), a
   res.json({ data: r.rows[0] });
 }));
 
-// ─── Onboarding (non-clients) ─────────────────────────────────────────────────
-factoringRouter.get('/onboarding', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
-  const db = createRlsClient(readPool, req.auth.companyId);
-  const r = await db.query(
-    `SELECT id, status, created_at FROM factoring_onboarding_requests
-      ORDER BY created_at DESC LIMIT 1`);
+// ─── Applying for funding (non-clients) ───────────────────────────────────────
+// The same application as apply.os-funding.com, started from inside the app and
+// tied to this company (V024), so it lands in One Source's Applications queue
+// and approval turns funding on for this company. The form itself is served by
+// the apply router, which accepts this signed-in session in place of a resume
+// token. One open application per company: starting again continues it.
+
+const OPEN_APPLICATION = ['draft', 'submitted', 'in_review', 'docs_requested'];
+
+/** GET /api/factoring/application — this company's latest application, or null. */
+factoringRouter.get('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  const r = await createRlsClient(readPool, req.auth.companyId).query(`SELECT * FROM ledger_application()`);
   res.json({ data: r.rows[0] ?? null });
 }));
 
-factoringRouter.post(
-  '/onboarding',
-  requireRole(...FINANCE_ROLES),
-  validate(z.object({
-    contact_name: z.string().min(1).max(120),
-    contact_email: z.string().email().max(254),
-    contact_phone: z.string().max(40).nullable().optional(),
-    monthly_volume: z.number().nonnegative().nullable().optional(),
-    note: z.string().max(2000).nullable().optional(),
-    invoice_id: z.string().uuid().nullable().optional(),
-  })),
-  asyncHandler(async (req, res) => {
-    // The enquiry is how One Source reaches a new prospect, so the address on
-    // it has to be real: self-serve accounts confirm their email first.
-    const v = await createRlsClient(readPool, req.auth.companyId).query<{ ok: boolean }>(
-      `SELECT email_verified_at IS NOT NULL AS ok FROM users WHERE id = $1`, [req.auth.userId]);
-    if (!v.rows[0]?.ok) {
-      res.status(403).json({ error: 'email_unverified', code: 'email_unverified',
-        message: 'Confirm your email address first — check your inbox for the link, or resend it from the banner.' });
-      return;
+/** POST /api/factoring/application — start one, prefilled from the account (or return the open one). */
+factoringRouter.post('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  // One Source reaches the applicant at this address, so it has to be real:
+  // self-serve accounts confirm their email first.
+  const v = await createRlsClient(readPool, req.auth.companyId).query<{ ok: boolean }>(
+    `SELECT email_verified_at IS NOT NULL AS ok FROM users WHERE id = $1`, [req.auth.userId]);
+  if (!v.rows[0]?.ok) {
+    res.status(403).json({ error: 'email_unverified', code: 'email_unverified',
+      message: 'Confirm your email address first — check your inbox for the link, or resend it from the banner.' });
+    return;
+  }
+
+  const start = () => withTransaction(req.auth.companyId, async (c) => {
+    const open = await c.query<{ id: string; status: string }>(`SELECT id, status FROM ledger_application()`);
+    if (open.rows[0] && OPEN_APPLICATION.includes(open.rows[0].status)) {
+      return { id: open.rows[0].id, status: open.rows[0].status, created: false };
     }
-    const b = req.body as Record<string, unknown>;
-    const created = await withTransaction(req.auth.companyId, (c) =>
-      c.query(
-        `INSERT INTO factoring_onboarding_requests
-           (company_id, contact_name, contact_email, contact_phone, monthly_volume, note, invoice_id, requested_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [req.auth.companyId, b['contact_name'], b['contact_email'], b['contact_phone'] ?? null,
-         b['monthly_volume'] ?? null, b['note'] ?? null, b['invoice_id'] ?? null, req.auth.userId])
-    ).catch((err: { code?: string }) => {
-      if (err.code === '23505') {
-        throw Object.assign(new Error('You already have an enquiry in progress'), { status: 409 });
-      }
-      throw err;
-    });
+    const [u, co] = await Promise.all([
+      c.query<{ first_name: string; last_name: string; email: string; phone: string | null }>(
+        `SELECT first_name, last_name, email, phone FROM users WHERE id = $1`, [req.auth.userId]),
+      c.query<{ name: string; phone: string | null; address_line1: string | null; city: string | null;
+                state_code: string | null; zip: string | null }>(
+        `SELECT name, phone, address_line1, city, state_code, zip FROM companies WHERE id = $1`, [req.auth.companyId]),
+    ]);
+    const user = u.rows[0], company = co.rows[0];
+    if (!user || !company) throw Object.assign(new Error('Account not found'), { status: 404 });
+    const id = randomUUID();
+    // Scoped to the new application as well as the company: the insert policy
+    // checks both (V024).
+    await c.query(`SELECT set_config('app.application_id', $1, true)`, [id]);
+    await c.query(
+      `INSERT INTO funding_applications
+         (id, contact_first_name, contact_last_name, contact_email, contact_phone, legal_name,
+          address_line1, city, state_code, zip, how_heard, source_company_id, source_user_id, created_ip)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Already using One Source Ledger',$11,$12,$13)`,
+      [id, user.first_name, user.last_name, user.email.toLowerCase(), user.phone ?? company.phone ?? null,
+       company.name, company.address_line1, company.city, company.state_code?.trim() || null, company.zip,
+       req.auth.companyId, req.auth.userId, req.ip ?? null]);
+    return { id, status: 'draft', created: true };
+  });
 
-    void notify({
-      to: OPS_INBOX,
-      subject: 'New factoring enquiry',
-      text: `A One Source Ledger company has asked about factoring.\n\n`
-          + `Contact: ${b['contact_name']} <${b['contact_email']}>\n`
-          + `Phone:   ${b['contact_phone'] ?? '—'}\n`
-          + `Monthly volume: ${b['monthly_volume'] ?? '—'}\n\n`
-          + `${b['note'] ?? ''}`,
-    });
-
-    res.status(201).json({ data: created.rows[0] });
-  })
-);
+  const out = await start().catch(async (err: { code?: string }) => {
+    // Two clicks at once: the second finds the first one's application.
+    if (err.code === '23505') return start();
+    throw err;
+  });
+  res.status(out.created ? 201 : 200).json({ data: out });
+}));

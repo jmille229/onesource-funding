@@ -985,11 +985,10 @@ adminRouter.get('/audit', asyncHandler(async (_req, res) => {
 }));
 
 // ─── Requests ─────────────────────────────────────────────────────────────────
-/** Pending counts, for the console badge. */
+/** Pending counts, for the console badge. (New clients are counted under Applications.) */
 adminRouter.get('/requests/counts', asyncHandler(async (_req, res) => {
-  const r = await pool().query<{ funding: string; onboarding: string }>(`
-    SELECT (SELECT COUNT(*) FROM funding_requests WHERE status IN ('submitted','under_review')) AS funding,
-           (SELECT COUNT(*) FROM factoring_onboarding_requests WHERE status IN ('submitted','contacted')) AS onboarding`);
+  const r = await pool().query<{ funding: string }>(`
+    SELECT (SELECT COUNT(*) FROM funding_requests WHERE status IN ('submitted','under_review')) AS funding`);
   res.json({ data: r.rows[0] });
 }));
 
@@ -1348,15 +1347,6 @@ adminRouter.post(
     res.status(201).json({ data: out });
   })
 );
-
-adminRouter.get('/onboarding-requests', asyncHandler(async (_req, res) => {
-  const r = await pool().query(`
-    SELECT o.*, c.name AS company_name
-      FROM factoring_onboarding_requests o
-      JOIN companies c ON c.id = o.company_id
-     ORDER BY CASE WHEN o.status IN ('submitted','contacted') THEN 0 ELSE 1 END, o.created_at DESC`);
-  res.json({ data: r.rows });
-}));
 
 /**
  * Approve a request by funding it. Terms are chosen here — the debtor in

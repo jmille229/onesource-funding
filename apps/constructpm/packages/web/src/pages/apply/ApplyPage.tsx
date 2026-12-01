@@ -253,7 +253,8 @@ function StartScreen({ onStarted }: { onStarted: (token: string) => void }) {
 
 // ─── After submission ─────────────────────────────────────────────────────────
 
-function SubmittedScreen({ state }: { state: ApplicationState }) {
+/** After submitting. Inside One Source Ledger (inApp) their account already exists: funding turns on in it. */
+export function SubmittedScreen({ state, inApp = false }: { state: ApplicationState; inApp?: boolean }) {
   const a = state.application;
   const approved = a.status === 'approved';
   const closed = a.status === 'declined' || a.status === 'withdrawn';
@@ -297,7 +298,9 @@ function SubmittedScreen({ state }: { state: ApplicationState }) {
             {[
               ['We review your application', 'We check your documents and may call with a question or two.'],
               ['You sign your agreement', 'We send the funding agreement to sign electronically.'],
-              ['Your account is set up', 'You’ll get a link to set your password. From then on you submit approved invoices and see every advance in one place.'],
+              inApp
+                ? ['Funding turns on here', 'Right in this account: request funding from any approved invoice and see every advance under Funding.']
+                : ['Your account is set up', 'You’ll get a link to set your password. From then on you submit approved invoices and see every advance in one place.'],
             ].map(([title, body], i) => (
               <li key={title} className="flex gap-3">
                 <span className="w-7 h-7 rounded-full bg-os-navy text-white text-sm font-semibold flex items-center justify-center flex-shrink-0">{i + 1}</span>

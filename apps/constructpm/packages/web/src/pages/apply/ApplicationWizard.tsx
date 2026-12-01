@@ -86,8 +86,10 @@ const LABELS: Record<string, string> = {
   typical_invoice: 'typical invoice', typical_days_to_pay: 'days to pay', owner_ownership_pct: 'ownership',
 };
 
-export function ApplicationWizard({ state, justStarted, onChange }: {
+export function ApplicationWizard({ state, justStarted, onChange, inApp = false }: {
   state: ApplicationState; justStarted: boolean; onChange: (s: ApplicationState) => void;
+  /** Inside One Source Ledger: no private link — they come back through Funding. */
+  inApp?: boolean;
 }) {
   const a = state.application;
   const reopened = a.status === 'docs_requested';
@@ -97,7 +99,7 @@ export function ApplicationWizard({ state, justStarted, onChange }: {
   const [signerIsOwner, setSignerIsOwner] = useState(
     () => !a.signer_name || (a.signer_name === a.owner_name && (a.signer_title ?? '') === (a.owner_title ?? '')));
   const [saving, setSaving] = useState(false);
-  const [showLink, setShowLink] = useState(justStarted);
+  const [showLink, setShowLink] = useState(justStarted && !inApp);
   const topRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -105,8 +107,13 @@ export function ApplicationWizard({ state, justStarted, onChange }: {
   const index = STEPS.findIndex((s) => s.id === step);
 
   // Scroll to the top of the card on every step change, so a phone user isn't
-  // left at the bottom of the next step.
-  useEffect(() => { topRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [step]);
+  // left at the bottom of the next step. Not on first load: the page already
+  // starts at the top, and inside the app that would hide the way back.
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (firstStep.current) { firstStep.current = false; return; }
+    topRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [step]);
 
   const apply = (s: ApplicationState) => {
     const f = toForm(s.application);
@@ -174,12 +181,18 @@ export function ApplicationWizard({ state, justStarted, onChange }: {
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2 mb-5">
         <div>
           <h1 className="text-2xl font-bold text-os-navy">{a.legal_name}</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Funding application · saved automatically as you continue</p>
+          <p className="text-sm text-slate-500 mt-0.5">
+            {inApp
+              ? 'Funding application · saved as you continue — come back to it any time from Funding'
+              : 'Funding application · saved automatically as you continue'}
+          </p>
         </div>
-        <button type="button" className="btn-ghost btn-sm self-start sm:self-auto"
-                onClick={() => setShowLink((v) => !v)} aria-expanded={showLink}>
-          <Link2 className="w-4 h-4" /> {showLink ? 'Hide' : 'Save and finish later'}
-        </button>
+        {!inApp && (
+          <button type="button" className="btn-ghost btn-sm self-start sm:self-auto"
+                  onClick={() => setShowLink((v) => !v)} aria-expanded={showLink}>
+            <Link2 className="w-4 h-4" /> {showLink ? 'Hide' : 'Save and finish later'}
+          </button>
+        )}
       </div>
 
       {showLink && <div className="mb-5"><ResumeLinkBox link={link} emphasis={justStarted} /></div>}
