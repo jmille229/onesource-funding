@@ -5,7 +5,7 @@ import type pg from 'pg';
 import {
   APPLICATION_CONSENT_VERSION, APPLICATION_REQUIRED_FIELDS,
 } from '@constructpm/shared';
-import { writePool, withApplication } from '../../lib/db.js';
+import { writePool, withApplication, createRlsClient } from '../../lib/db.js';
 import { env } from '../../lib/env.js';
 import { notify, OPS_INBOX } from '../../lib/mailer.js';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../../lib/secrets.js';
 import { deleteObject, deliverAttachment, receiveFileUpload } from '../../lib/storage.js';
 import {
-  applyRateLimit, applyStartRateLimit, applyUploadRateLimit, asyncHandler, validate,
+  applyRateLimit, applyStartRateLimit, applyUploadRateLimit, asyncHandler, authenticate, validate,
 } from '../../middleware/index.js';
 
 /**
@@ -29,6 +29,11 @@ import {
  * through application_id_for_token(), and each request runs with
  * app.application_id set, so the database shows that one application and
  * nothing else (V013).
+ *
+ * The same form also runs inside One Source Ledger for a company that wants
+ * funding (V024). There the signed-in session takes the token's place: its
+ * company's own application, found through ledger_application(), with the
+ * same app.application_id scoping from then on.
  */
 export const applyRouter = Router();
 
@@ -139,8 +144,42 @@ applyRouter.post('/start', applyStartRateLimit, validate(startSchema), asyncHand
 
 // ─── Everything below needs the resume token ──────────────────────────────────
 
+/** Who may fill in their company's application from inside the app: the Funding roles. */
+const LEDGER_ROLES = ['owner', 'admin', 'accountant'];
+const OPEN_STATUSES = ['draft', 'submitted', 'in_review', 'docs_requested'];
+
+/**
+ * Signed in to One Source Ledger: the company's own application, no token.
+ * An expired sign-in is a 401 (so the app refreshes it and retries); having
+ * no open application is a 404, not a 401, so it doesn't look like one.
+ */
+function requireLedgerApplication(req: Request, res: Response, next: NextFunction) {
+  authenticate(req, res, () => {
+    if (!LEDGER_ROLES.includes(req.auth.role)) {
+      res.status(403).json({ error: 'forbidden', message: 'Ask your account’s owner or admin to apply for funding.' });
+      return;
+    }
+    createRlsClient(writePool, req.auth.companyId)
+      .query<{ id: string; status: string }>(`SELECT id, status FROM ledger_application()`)
+      .then((r) => {
+        const a = r.rows[0];
+        if (!a || !OPEN_STATUSES.includes(a.status)) {
+          res.status(404).json({ error: 'no_application', message: 'Start your application from the Funding page.' });
+          return;
+        }
+        req.applicationId = a.id;
+        next();
+      })
+      .catch(next);
+  });
+}
+
 async function requireApplication(req: Request, res: Response, next: NextFunction) {
   const token = req.header('x-application-token');
+  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+    requireLedgerApplication(req, res, next);
+    return;
+  }
   if (!token || token.length < 20 || token.length > 200) {
     res.status(401).json({ error: 'no_application', message: 'This application link is missing or incomplete.' });
     return;
@@ -168,7 +207,8 @@ const APPLICANT_FIELDS = `id, status, contact_first_name, contact_last_name, con
   legal_name, dba, entity_type, state_of_formation, years_in_business, address_line1, city, state_code, zip,
   agencies, monthly_volume, typical_invoice, typical_days_to_pay, has_existing_lender, existing_lender,
   owner_name, owner_title, owner_ownership_pct, signer_name, signer_title, how_heard,
-  signature_name, signed_at, submitted_at, request_message, requested_items, created_at, updated_at`;
+  signature_name, signed_at, submitted_at, request_message, requested_items, created_at, updated_at,
+  (source_company_id IS NOT NULL) AS from_ledger`;
 
 interface ItemRow {
   id: string; requirement_key: string; kind: 'document' | 'ein';
@@ -402,10 +442,12 @@ applyRouter.post('/me/submit', validate(submitSchema), asyncHandler(async (req, 
   });
 
   const a = data.application as Record<string, string>;
+  const fromLedger = (data.application as { from_ledger?: boolean }).from_ledger === true;
   void notify({
     to: OPS_INBOX,
     subject: `${resubmitted ? 'Application updated' : 'New funding application'} — ${a['legal_name']}`,
-    text: `${resubmitted ? 'An applicant added the documents you asked for.' : 'A new funding application was submitted.'}\n\n`
+    text: `${resubmitted ? 'An applicant added the documents you asked for.' : 'A new funding application was submitted.'}`
+        + `${fromLedger ? ' They applied from inside One Source Ledger, where they already have an account.' : ''}\n\n`
         + `Business: ${a['legal_name']}\nContact:  ${a['contact_first_name']} ${a['contact_last_name']} <${a['contact_email']}>\n`
         + `Phone:    ${a['contact_phone'] ?? '—'}\n\nReview it under Applications in the operator console.`,
   });

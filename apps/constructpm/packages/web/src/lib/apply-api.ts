@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getAccessToken, refreshAccessToken } from './api';
 
 /**
  * Client for the public funding application (apply.os-funding.com).
@@ -8,11 +9,19 @@ import axios from 'axios';
  * lives in the fragment (#t=…), which browsers never send to a server — so it
  * stays out of access logs and Referer headers. It is held in memory, not in
  * localStorage; the link itself is how an applicant gets back in.
+ *
+ * Inside One Source Ledger the same form runs for a company that wants funding
+ * (Funding → apply). There the signed-in session stands in for the token: the
+ * API finds the company's own application (V024), and an expired sign-in is
+ * refreshed exactly as it is everywhere else in the app.
  */
 let _token: string | null = null;
+let _ledger = false;
 
 export function setApplicationToken(t: string | null) { _token = t; }
 export function getApplicationToken() { return _token; }
+/** On inside the app's own application page; off again when it closes. */
+export function setLedgerSession(on: boolean) { _ledger = on; }
 
 export const applyApi = axios.create({
   baseURL: `${import.meta.env.VITE_API_URL || '/api'}/apply`,
@@ -20,8 +29,26 @@ export const applyApi = axios.create({
 });
 
 applyApi.interceptors.request.use((config) => {
-  if (_token) config.headers['X-Application-Token'] = _token;
+  if (_ledger) {
+    const t = getAccessToken();
+    if (t) config.headers.Authorization = `Bearer ${t}`;
+  } else if (_token) {
+    config.headers['X-Application-Token'] = _token;
+  }
   return config;
+});
+
+applyApi.interceptors.response.use(undefined, async (error) => {
+  const cfg = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
+  if (_ledger && cfg && !cfg._retry && error.response?.status === 401) {
+    cfg._retry = true;
+    const t = await refreshAccessToken();
+    if (t) {
+      cfg.headers.Authorization = `Bearer ${t}`;
+      return applyApi(cfg);
+    }
+  }
+  return Promise.reject(error);
 });
 
 /** Token from the current URL fragment, if any (#t=…). */
@@ -59,6 +86,8 @@ export interface Application {
   signer_name: string | null; signer_title: string | null; how_heard: string | null;
   signature_name: string | null; signed_at: string | null; submitted_at: string | null;
   request_message: string | null; requested_items: string[] | null;
+  /** Started inside One Source Ledger (V024): the way back is the app, not a private link. */
+  from_ledger?: boolean;
 }
 
 export interface ApplicationState {

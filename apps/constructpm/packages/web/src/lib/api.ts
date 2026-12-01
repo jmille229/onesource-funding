@@ -29,6 +29,36 @@ api.interceptors.request.use((config) => {
 // Silent token refresh on 401
 let _refreshPromise: Promise<string | null> | null = null;
 
+/**
+ * A new access token from the refresh cookie — one request however many calls
+ * are waiting. null (and off to /login) when the session is over. Shared with
+ * the funding application's client, which uses this session inside the app.
+ */
+export function refreshAccessToken(): Promise<string | null> {
+  if (!_refreshPromise) {
+    _refreshPromise = axios
+      .post('/api/auth/refresh', {}, { withCredentials: true })
+      .then((r) => {
+        const token: string = r.data.data.access_token;
+        setAccessToken(token);
+        return token;
+      })
+      .catch(() => {
+        setAccessToken(null);
+        // Redirect via the router-friendly path, and only when we're not
+        // already on an auth screen — assigning location while /login is
+        // open is what produced the reload loop.
+        const path = window.location.pathname;
+        if (path !== '/login' && path !== '/register') {
+          window.location.assign('/login');
+        }
+        return null;
+      })
+      .finally(() => { _refreshPromise = null; });
+  }
+  return _refreshPromise;
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -46,31 +76,7 @@ api.interceptors.response.use(
 
     if (error.response?.status === 401 && !originalRequest._retry && !isAuthProbe) {
       originalRequest._retry = true;
-
-      // Deduplicate concurrent refresh calls
-      if (!_refreshPromise) {
-        _refreshPromise = axios
-          .post('/api/auth/refresh', {}, { withCredentials: true })
-          .then((r) => {
-            const token: string = r.data.data.access_token;
-            setAccessToken(token);
-            return token;
-          })
-          .catch(() => {
-            setAccessToken(null);
-            // Redirect via the router-friendly path, and only when we're not
-            // already on an auth screen — assigning location while /login is
-            // open is what produced the reload loop.
-            const path = window.location.pathname;
-            if (path !== '/login' && path !== '/register') {
-              window.location.assign('/login');
-            }
-            return null;
-          })
-          .finally(() => { _refreshPromise = null; });
-      }
-
-      const newToken = await _refreshPromise;
+      const newToken = await refreshAccessToken();
       if (newToken) {
         originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return api(originalRequest);

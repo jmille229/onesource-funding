@@ -50,13 +50,15 @@ applicationsAdminRouter.get('/applications', asyncHandler(async (req, res) => {
     `SELECT a.id, a.status, a.legal_name, a.dba, a.contact_first_name, a.contact_last_name,
             a.contact_email, a.contact_phone, a.monthly_volume, a.agencies,
             a.submitted_at, a.reviewed_at, a.created_at, a.updated_at, a.company_id,
+            a.source_company_id, sc.name AS source_company_name,
             COUNT(i.id) FILTER (WHERE i.kind = 'document' AND i.storage_key IS NOT NULL) AS document_count,
             COALESCE(array_agg(DISTINCT i.requirement_key) FILTER (WHERE i.id IS NOT NULL), '{}') AS provided,
             (SELECT COALESCE(array_agg(key), '{}') FROM application_requirements WHERE active AND required) AS required_keys
        FROM funding_applications a
        LEFT JOIN funding_application_items i ON i.application_id = a.id
+       LEFT JOIN companies sc ON sc.id = a.source_company_id
        ${where}
-      GROUP BY a.id
+      GROUP BY a.id, sc.name
       ORDER BY CASE WHEN a.status IN ('submitted','docs_requested','in_review') THEN 0 ELSE 1 END,
                COALESCE(a.submitted_at, a.created_at) DESC
       LIMIT 500`, where.includes('$1') ? [status] : []);
@@ -71,7 +73,8 @@ applicationsAdminRouter.get('/applications', asyncHandler(async (req, res) => {
 
 async function loadApplication(c: pg.Pool | pg.PoolClient, id: string) {
   const [app, items, reqs, existing] = await Promise.all([
-    c.query(`SELECT * FROM funding_applications WHERE id = $1`, [id]),
+    c.query(`SELECT a.*, sc.name AS source_company_name FROM funding_applications a
+               LEFT JOIN companies sc ON sc.id = a.source_company_id WHERE a.id = $1`, [id]),
     c.query(
       `SELECT id, requirement_key, kind, original_name, content_type, size_bytes, value_last4,
               source, note, created_at
@@ -93,8 +96,10 @@ async function loadApplication(c: pg.Pool | pg.PoolClient, id: string) {
     })),
     requirements: reqs.rows,
     // The applicant's email already has a login: approving turns funding on
-    // for that company instead of creating a new one.
-    existing_login: a['status'] === 'approved' ? null : (existing.rows[0] ?? null),
+    // for that company instead of creating a new one. Not for an application
+    // made inside One Source Ledger: that one always goes to the company that
+    // made it (V024), whatever the email says.
+    existing_login: a['status'] === 'approved' || a['source_company_id'] ? null : (existing.rows[0] ?? null),
     missing: {
       fields: APPLICATION_REQUIRED_FIELDS
         .filter(([k]) => a[k] === null || a[k] === undefined || String(a[k]).trim() === '')
@@ -148,6 +153,20 @@ applicationsAdminRouter.post('/applications/:id/items/:itemId/reveal', asyncHand
 
 // ─── Review actions ───────────────────────────────────────────────────────────
 
+/**
+ * Where an applicant goes back to their application. Someone who applied from
+ * inside One Source Ledger signs in there; no private link is made for them.
+ * Anyone else gets a fresh private link (and the old one stops working).
+ */
+async function resumeFor(c: pg.PoolClient, id: string): Promise<{ link: string; inApp: boolean }> {
+  const r = await c.query<{ source_company_id: string | null }>(
+    `SELECT source_company_id FROM funding_applications WHERE id = $1`, [id]);
+  if (r.rows[0]?.source_company_id) return { link: ledgerApplicationLink(), inApp: true };
+  return { link: resumeLink(await rotateResumeToken(c, id)), inApp: false };
+}
+
+const ledgerApplicationLink = () => `${env.APP_URL.replace(/\/+$/, '')}/funding/apply`;
+
 async function rotateResumeToken(c: pg.PoolClient, id: string): Promise<string> {
   const token = newToken();
   await c.query(
@@ -190,23 +209,26 @@ applicationsAdminRouter.post('/applications/:id/request-documents',
           RETURNING contact_email, contact_first_name, legal_name`,
         [req.params['id'], b.items, b.message]);
       if (!r.rows[0]) throw Object.assign(new Error('Only a submitted application can be sent back'), { status: 409 });
-      const token = await rotateResumeToken(c, String(req.params['id']));
+      const back = await resumeFor(c, String(req.params['id']));
       await audit(c, { platformUserId: req.platform.userId, action: 'application_request_documents',
         entityType: 'funding_application', entityId: String(req.params['id']),
         after: { items: b.items }, ip: req.ip ?? null });
-      return { ...r.rows[0]!, link: resumeLink(token) };
+      return { ...r.rows[0]!, ...back };
     });
     void notify({
       to: out.contact_email,
       subject: 'One Source Funding needs a little more for your application',
       text: `Hi ${out.contact_first_name},\n\n${b.message}\n\n`
-          + `Add it to your application for ${out.legal_name} here:\n${out.link}\n\n`
-          + `This link replaces any earlier one.\n\nOne Source Funding`,
+          + (out.inApp
+            ? `Sign in to One Source Ledger to add it to your application for ${out.legal_name}:\n${out.link}\n\n`
+            : `Add it to your application for ${out.legal_name} here:\n${out.link}\n\n`
+              + `This link replaces any earlier one.\n\n`)
+          + `One Source Funding`,
     });
     res.json({ data: { resume_link: out.link } });
   }));
 
-/** A fresh resume link to send by hand (the old one stops working). */
+/** A fresh resume link to send by hand (the old one stops working); the app's address for an in-app application. */
 applicationsAdminRouter.post('/applications/:id/resume-link', asyncHandler(async (req, res) => {
   const link = await withAdminTransaction(async (c) => {
     const r = await c.query(`SELECT status FROM funding_applications WHERE id = $1`, [req.params['id']]);
@@ -214,10 +236,10 @@ applicationsAdminRouter.post('/applications/:id/resume-link', asyncHandler(async
     if (!['draft', 'submitted', 'in_review', 'docs_requested'].includes(r.rows[0]['status'])) {
       throw Object.assign(new Error('This application is closed'), { status: 409 });
     }
-    const token = await rotateResumeToken(c, String(req.params['id']));
+    const back = await resumeFor(c, String(req.params['id']));
     await audit(c, { platformUserId: req.platform.userId, action: 'application_resume_link',
       entityType: 'funding_application', entityId: String(req.params['id']), ip: req.ip ?? null });
-    return resumeLink(token);
+    return back.link;
   });
   res.json({ data: { resume_link: link } });
 }));
