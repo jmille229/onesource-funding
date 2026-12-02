@@ -1,16 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
-import { CheckCircle2, KeyRound, Loader2, Mail, ShieldCheck, UserRound } from 'lucide-react';
+import { Bell, CheckCircle2, KeyRound, Loader2, Mail, ShieldCheck, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { PRODUCT_NAME } from '@constructpm/shared';
 import { api, apiError } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth.store';
 import { RecoveryCodes } from '../../components/SecondStep';
+import { canSeeFunding } from '../../lib/invoices';
 
 interface MfaStatus { enabled: boolean; required: boolean; recovery_left: number; available: boolean }
 
-/** Your own account: email, password and two-step sign-in. Everyone has this page. */
+/** Your own account: email, password, two-step sign-in and the emails you get. Everyone has this page. */
 export function AccountPage() {
   const user = useAuthStore((s) => s.user);
   if (!user) return null;
@@ -18,7 +19,7 @@ export function AccountPage() {
     <div className="page max-w-3xl mx-auto space-y-6">
       <div>
         <h1>Your account</h1>
-        <p className="text-sm text-slate-500 mt-0.5">How you sign in, and keeping it secure.</p>
+        <p className="text-sm text-slate-500 mt-0.5">How you sign in, keeping it secure, and the emails you get.</p>
       </div>
       <section className="card p-5 space-y-3">
         <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -28,7 +29,81 @@ export function AccountPage() {
         <PasswordRow />
       </section>
       <TwoStep />
+      <EmailPrefs />
     </div>
+  );
+}
+
+interface EmailChoices { summary_emails: 'monthly' | 'weekly' | 'off'; funding_emails: boolean }
+
+/** The summary email (monthly unless changed) and, for whoever handles money, funding updates. */
+function EmailPrefs() {
+  const role = useAuthStore((s) => s.user?.role);
+  const qc = useQueryClient();
+  const { data } = useQuery<EmailChoices>({ queryKey: ['email-prefs'], queryFn: () => api.get('/settings/email').then((r) => r.data.data) });
+  const getsSummary = ['owner', 'admin', 'accountant', 'project_manager'].includes(role ?? '');
+  const finance = canSeeFunding(role);
+  // Arriving from "Change your email settings" in an email: bring this into view.
+  useEffect(() => {
+    if (data && window.location.hash === '#email') document.getElementById('email')?.scrollIntoView({ block: 'start' });
+  }, [data]);
+  if (!getsSummary && !finance) return null;
+  // Show the choice at once; put it back if the save fails.
+  const save = async (patch: Partial<EmailChoices>) => {
+    const before = qc.getQueryData<EmailChoices>(['email-prefs']);
+    if (before) qc.setQueryData(['email-prefs'], { ...before, ...patch });
+    try {
+      const r = await api.patch('/settings/email', patch);
+      qc.setQueryData(['email-prefs'], r.data.data);
+      toast.success('Saved');
+    } catch (err) {
+      if (before) qc.setQueryData(['email-prefs'], before);
+      toast.error(apiError(err, 'Couldn’t save that'));
+    }
+  };
+  return (
+    <section id="email" className="card p-5 space-y-4 scroll-mt-20">
+      <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+        <Bell className="w-4 h-4 text-slate-400" /> Emails
+      </h2>
+      {!data ? <Loader2 className="w-4 h-4 animate-spin text-slate-400" /> : (
+        <>
+          {getsSummary && (
+            <fieldset>
+              <legend className="text-sm font-medium text-slate-800">Invoice summary</legend>
+              <p className="text-sm text-slate-600">What you billed and collected, what’s waiting too long, and how fast each agency pays.</p>
+              <div className="mt-2 inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50" role="radiogroup" aria-label="Invoice summary">
+                {(['monthly', 'weekly', 'off'] as const).map((v) => (
+                  <button key={v} type="button" role="radio" aria-checked={data.summary_emails === v}
+                          onClick={() => data.summary_emails !== v && void save({ summary_emails: v })}
+                          className={data.summary_emails === v
+                            ? 'px-3 py-1.5 text-sm rounded-md bg-white shadow-sm font-medium text-slate-900'
+                            : 'px-3 py-1.5 text-sm rounded-md text-slate-600 hover:text-slate-900'}>
+                    {v === 'monthly' ? 'Monthly' : v === 'weekly' ? 'Weekly' : 'Off'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500 mt-1.5">
+                {data.summary_emails === 'monthly' ? 'Sent on the 1st, covering last month.'
+                  : data.summary_emails === 'weekly' ? 'Sent Monday mornings, covering last week.' : 'You won’t get one.'}
+              </p>
+            </fieldset>
+          )}
+          {finance && (
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input type="checkbox" className="mt-1" checked={data.funding_emails}
+                     onChange={(e) => void save({ funding_emails: e.target.checked })} />
+              <span>
+                <span className="text-sm font-medium text-slate-800">Funding updates</span>
+                <span className="block text-sm text-slate-600">
+                  When One Source funds an invoice, an agency pays one, or the rest is released to you. Only if your company funds invoices.
+                </span>
+              </span>
+            </label>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -53,7 +128,7 @@ function EmailRow() {
       {user.email_verified === false ? (
         <>
           <span className="badge-yellow">Not confirmed</span>
-          <button className="text-brand-600 hover:underline" disabled={busy} onClick={() => void resend()}>Resend the link</button>
+          <button className="text-link hover:underline" disabled={busy} onClick={() => void resend()}>Resend the link</button>
         </>
       ) : <span className="badge-green">Confirmed</span>}
     </div>
@@ -77,7 +152,7 @@ function PasswordRow() {
       <span className="text-slate-800">Password</span>
       {sent
         ? <span className="text-slate-500">A link to change it is on its way to your email.</span>
-        : <button className="text-brand-600 hover:underline" onClick={() => void send()}>Change it</button>}
+        : <button className="text-link hover:underline" onClick={() => void send()}>Change it</button>}
     </div>
   );
 }

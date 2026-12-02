@@ -19,7 +19,7 @@ import { InvoiceActionModal, type ActionInvoice } from './InvoiceActionModal';
 import { RequestFundingModal } from '../RequestFundingModal';
 
 interface InvoiceDetail extends ActionInvoice {
-  job_id: string | null; job_name: string | null; job_number: string | null;
+  job_id: string | null; job_name: string | null; job_number: string | null; customer_id?: string | null;
   contract_reference: string | null; source: 'client' | 'one_source';
   funded_id: string | null; funded_on: string | null;
   issue_date: string; due_date: string; paid_amount: string | number;
@@ -53,6 +53,13 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
     queryKey: ['invoice', invoiceId],
     queryFn: () => api.get(`/invoices/${invoiceId}`).then((r) => r.data.data),
   });
+  // The likely document for where the invoice is: the invoice as submitted
+  // until the agency approves it, then the approval. Until they pick one.
+  const [docTypeTouched, setDocTypeTouched] = useState(false);
+  useEffect(() => {
+    if (!inv || docTypeTouched) return;
+    setDocType(['approved', 'partially_paid', 'paid'].includes(inv.status) ? 'approved_invoice' : 'invoice_as_submitted');
+  }, [inv?.status, docTypeTouched]); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: docs = [] } = useQuery<InvoiceDocument[]>({
     queryKey: ['invoice-docs', invoiceId],
     queryFn: () => api.get(`/files?entity_type=invoice&entity_id=${invoiceId}`).then((r) => r.data.data),
@@ -151,7 +158,7 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
             {(inv.job_name || inv.contract_reference) && (
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 {inv.job_name && (
-                  <Link to={`/jobs/${inv.job_id}`} className="text-brand-600 hover:underline inline-flex items-center gap-1">
+                  <Link to={`/jobs/${inv.job_id}`} className="text-link hover:underline inline-flex items-center gap-1">
                     <FolderKanban className="w-4 h-4" /> {inv.job_number} — {inv.job_name}
                   </Link>
                 )}
@@ -347,7 +354,7 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
               )}
               <div className="flex flex-col sm:flex-row gap-2">
                 <select className="input sm:flex-1" value={docType} aria-label="Document type"
-                        onChange={(e) => setDocType(e.target.value as DocType)}>
+                        onChange={(e) => { setDocType(e.target.value as DocType); setDocTypeTouched(true); }}>
                   {DOC_TYPES.map((t) => <option key={t} value={t}>{DOC_TYPE_LABELS[t]}</option>)}
                 </select>
                 <input ref={fileRef} type="file" className="hidden"
@@ -380,7 +387,8 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
       {action && inv && <InvoiceActionModal invoice={inv} action={action} onClose={() => setAction(null)} />}
       {requesting && inv && (
         <RequestFundingModal
-          invoice={{ id: inv.id, invoice_number: inv.invoice_number, total: inv.total, customer_name: inv.customer_name ?? undefined }}
+          invoice={{ id: inv.id, invoice_number: inv.invoice_number, total: inv.total, customer_name: inv.customer_name ?? undefined,
+                    customer_id: inv.customer_id ?? null }}
           onClose={() => { setRequesting(false); refresh(); }}
         />
       )}

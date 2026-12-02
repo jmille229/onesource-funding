@@ -84,6 +84,25 @@ async function activeRequirements(c: pg.PoolClient | pg.Pool): Promise<Requireme
   return r.rows;
 }
 
+/**
+ * GET /api/apply/terms — what a prospect sees before applying: One Source's
+ * contact card (set in the console) and "fees from" (the console's figure,
+ * or the lowest rate on the Standard schedule). Public.
+ */
+applyRouter.get('/terms', asyncHandler(async (_req, res) => {
+  const r = await writePool.query<Record<string, string | null>>('SELECT * FROM platform_contact()');
+  const p = r.rows[0] ?? {};
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json({ data: {
+    contact: p['contact_name'] ? {
+      name: p['contact_name'], title: p['contact_title'], phone: p['contact_phone'],
+      email: p['contact_email'], booking_url: p['booking_url'],
+    } : null,
+    fee_from_pct: p['fee_from_pct'] !== null && p['fee_from_pct'] !== undefined ? Number(p['fee_from_pct']) : null,
+    advance_typical_pct: 80, advance_max_pct: 90,
+  } });
+}));
+
 applyRouter.get('/requirements', asyncHandler(async (_req, res) => {
   res.json({ data: await activeRequirements(writePool) });
 }));
@@ -109,6 +128,10 @@ const startSchema = z.object({
   legal_name: z.string().trim().min(2).max(200),
   // Honeypot: hidden from people, filled in by bots.
   company_website: z.string().max(200).optional(),
+  // The quick estimate's answers, carried into the application.
+  monthly_volume: z.number().min(0).max(1e9).optional().nullable(),
+  agencies: z.string().trim().max(500).optional().nullable(),
+  typical_days_to_pay: z.number().int().min(0).max(720).optional().nullable(),
 });
 
 applyRouter.post('/start', applyStartRateLimit, validate(startSchema), asyncHandler(async (req, res) => {
@@ -123,10 +146,10 @@ applyRouter.post('/start', applyStartRateLimit, validate(startSchema), asyncHand
   await withApplication(id, (c) => c.query(
     `INSERT INTO funding_applications
        (id, contact_first_name, contact_last_name, contact_email, contact_phone, legal_name,
-        token_hash, token_expires_at, created_ip)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, NOW() + make_interval(days => $8), $9)`,
+        token_hash, token_expires_at, created_ip, monthly_volume, agencies, typical_days_to_pay)
+     VALUES ($1,$2,$3,$4,$5,$6,$7, NOW() + make_interval(days => $8), $9, $10, $11, $12)`,
     [id, b.first_name, b.last_name, b.email, b.phone || null, b.legal_name, hashToken(token),
-     TOKEN_TTL_DAYS, req.ip ?? null]));
+     TOKEN_TTL_DAYS, req.ip ?? null, b.monthly_volume ?? null, b.agencies || null, b.typical_days_to_pay ?? null]));
 
   void notify({
     to: b.email,

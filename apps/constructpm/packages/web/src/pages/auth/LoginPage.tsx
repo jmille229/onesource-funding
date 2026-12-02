@@ -39,7 +39,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-900 px-4">
+    <div className="min-h-screen flex items-center justify-center bg-os-navy-dark px-4">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-8">
           <LedgerMark tone="dark" size="lg" />
@@ -69,7 +69,7 @@ export function LoginPage() {
                 <div>
                   <div className="flex items-baseline justify-between">
                     <label className="label" htmlFor="password">Password</label>
-                    <Link to="/forgot-password" className="text-xs text-brand-600 hover:underline">Forgot password?</Link>
+                    <Link to="/forgot-password" className="text-xs text-link hover:underline">Forgot password?</Link>
                   </div>
                   <input id="password" type="password" className="input" value={password} onChange={e => setPassword(e.target.value)}
                          required autoComplete="current-password" />
@@ -82,7 +82,7 @@ export function LoginPage() {
 
               <p className="text-sm text-slate-500 mt-6 text-center">
                 New here?{' '}
-                <Link to="/register" className="text-brand-600 font-medium hover:underline">
+                <Link to="/register" className="text-link font-medium hover:underline">
                   Create your company
                 </Link>
               </p>

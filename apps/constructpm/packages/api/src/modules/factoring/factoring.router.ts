@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
-import { readPool, createRlsClient, withTransaction } from '../../lib/db.js';
+import { readPool, writePool, createRlsClient, withTransaction } from '../../lib/db.js';
 import { parsePagination } from '../../lib/pagination.js';
 import { notify, OPS_INBOX } from '../../lib/mailer.js';
 import { asyncHandler, requireRole, validate } from '../../middleware/index.js';
@@ -53,7 +53,10 @@ const INVOICE_SELECT = `
               ELSE (fi.advanced_on + fi.recourse_days) - CURRENT_DATE
          END AS days_to_recourse,
          COALESCE(factoring_accrued_fee(fi.id), 0) AS accrued_fee,
-         factoring_net_reserve(fi.id) AS net_expected
+         factoring_net_reserve(fi.id) AS net_expected,
+         -- Paid out to the client when it settled (the reserve release).
+         (SELECT SUM(fe.amount) FROM factoring_events fe
+           WHERE fe.factored_invoice_id = fi.id AND fe.event_type = 'reserve_release') AS reserve_released
     FROM factored_invoices fi
     LEFT JOIN jobs j ON j.id = fi.job_id
 `;
@@ -276,8 +279,12 @@ factoringRouter.get('/requests', requireRole(...FINANCE_ROLES), asyncHandler(asy
   const db = createRlsClient(readPool, req.auth.companyId);
   const r = await db.query(
     `SELECT fr.*, (SELECT COUNT(*) FROM file_attachments fa
-                    WHERE fa.entity_type = 'funding_request' AND fa.entity_id = fr.id) AS document_count
+                    WHERE fa.entity_type = 'funding_request' AND fa.entity_id = fr.id) AS document_count,
+            f.advanced_on AS funded_on, f.advance_amount AS funded_amount,
+            (SELECT MIN(e.created_at) FROM factoring_events e
+              WHERE e.factored_invoice_id = f.id AND e.event_type = 'advance') AS funded_at
        FROM funding_requests fr
+       LEFT JOIN factored_invoices f ON f.id = fr.factored_invoice_id
       ORDER BY fr.requested_at DESC
       LIMIT $1`,
     [parsePagination(req.query, { defaultPerPage: 500, maxPerPage: 1000 }).limit]);
@@ -421,13 +428,102 @@ factoringRouter.patch('/requests/:id/withdraw', requireRole(...FINANCE_ROLES), a
 const OPEN_APPLICATION = ['draft', 'submitted', 'in_review', 'docs_requested'];
 
 /** GET /api/factoring/application — this company's latest application, or null. */
+/**
+ * GET /api/factoring/estimate-inputs — the quick estimate's three answers,
+ * from the company's own invoices where there's enough to say: what it bills
+ * in a typical month (the last six), the agencies it bills most, and how long
+ * they take to pay.
+ */
+factoringRouter.get('/estimate-inputs', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  const db = createRlsClient(readPool, req.auth.companyId);
+  const [vol, ag, pay] = await Promise.all([
+    db.query<{ months: string; total: string }>(
+      `SELECT COUNT(DISTINCT date_trunc('month', COALESCE(submitted_on, issue_date)))::int AS months, COALESCE(SUM(total), 0) AS total
+         FROM invoices
+        WHERE deleted_at IS NULL AND status NOT IN ('draft', 'void')
+          AND COALESCE(submitted_on, issue_date) >= date_trunc('month', CURRENT_DATE) - interval '6 months'
+          AND COALESCE(submitted_on, issue_date) < date_trunc('month', CURRENT_DATE)`),
+    db.query<{ name: string }>(
+      `SELECT c.name FROM invoices i JOIN contacts c ON c.id = i.customer_id
+        WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft', 'void')
+          AND COALESCE(i.submitted_on, i.issue_date) >= CURRENT_DATE - 365
+        GROUP BY c.name ORDER BY SUM(i.total) DESC LIMIT 5`),
+    db.query<{ n: string; days: string | null }>(
+      `WITH paid AS (
+         SELECT MAX(p.paid_on) - i.submitted_on AS days FROM invoices i JOIN invoice_payments p ON p.invoice_id = i.id
+          WHERE i.status = 'paid' AND i.deleted_at IS NULL AND i.submitted_on IS NOT NULL
+          GROUP BY i.id, i.submitted_on HAVING MAX(p.paid_on) >= CURRENT_DATE - 365)
+       SELECT COUNT(*) n, ROUND(AVG(days)) days FROM paid`),
+  ]);
+  const months = Number(vol.rows[0]?.months ?? 0);
+  const paid = Number(pay.rows[0]?.n ?? 0);
+  res.json({ data: {
+    monthly_volume: months > 0 ? Math.round(Number(vol.rows[0]!.total) / months) : null,
+    agencies: ag.rows.map((r) => r.name),
+    typical_days_to_pay: paid >= 3 && pay.rows[0]?.days !== null ? Number(pay.rows[0]!.days) : null,
+  } });
+}));
+
+/**
+ * GET /api/factoring/terms — a client's own terms (advance rate, recourse
+ * days, fee tiers, limit) and, for estimating a fee before requesting, how
+ * long each agency has taken from approval to payment (last 12 months).
+ */
+factoringRouter.get('/terms', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  const db = createRlsClient(readPool, req.auth.companyId);
+  const [t, pace] = await Promise.all([
+    db.query<{ advance_rate_pct: string; recourse_days: number; tier_mode: string; credit_limit: string | null;
+               tiers: { from_day: number; to_day: number | null; fee_pct: number }[] }>(`SELECT * FROM client_fee_terms()`),
+    db.query<{ customer_id: string | null; days: string; n: string }>(
+      `WITH paid AS (
+         SELECT i.customer_id, MAX(p.paid_on) - i.approved_on AS days
+           FROM invoices i JOIN invoice_payments p ON p.invoice_id = i.id
+          WHERE i.status = 'paid' AND i.deleted_at IS NULL AND i.approved_on IS NOT NULL
+          GROUP BY i.id, i.customer_id, i.approved_on HAVING MAX(p.paid_on) >= CURRENT_DATE - 365)
+       SELECT customer_id, ROUND(AVG(GREATEST(days, 0))) days, COUNT(*) n FROM paid GROUP BY ROLLUP (customer_id)`),
+  ]);
+  const row = t.rows[0];
+  const overall = pace.rows.find((r) => r.customer_id === null && Number(r.n) >= 3);
+  res.json({ data: row ? {
+    advance_rate_pct: Number(row.advance_rate_pct), recourse_days: row.recourse_days, tier_mode: row.tier_mode,
+    credit_limit: row.credit_limit === null ? null : Number(row.credit_limit),
+    tiers: row.tiers.map((x) => ({ from_day: x.from_day, to_day: x.to_day, fee_pct: Number(x.fee_pct) })),
+    approval_to_paid: {
+      overall: overall ? Number(overall.days) : null,
+      by_agency: Object.fromEntries(pace.rows.filter((r) => r.customer_id && Number(r.n) >= 2).map((r) => [r.customer_id, Number(r.days)])),
+    },
+  } : null });
+}));
+
+/** POST /api/factoring/funnel — a step on the way into funding (looked, estimated, booked a call). */
+const funnelSchema = z.object({
+  stage: z.enum(['viewed', 'estimated', 'booked_call']),
+  monthly_volume: z.number().min(0).max(1e9).optional().nullable(),
+  agencies: z.string().trim().max(500).optional().nullable(),
+  days_to_pay: z.number().int().min(0).max(720).optional().nullable(),
+});
+factoringRouter.post('/funnel', requireRole(...FINANCE_ROLES), validate(funnelSchema), asyncHandler(async (req, res) => {
+  const b = req.body as z.infer<typeof funnelSchema>;
+  await createRlsClient(writePool, req.auth.companyId).query(
+    `INSERT INTO funnel_events (source, stage, company_id, monthly_volume, agencies, days_to_pay)
+     VALUES ('app', $1, $2, $3, $4, $5)`,
+    [b.stage, req.auth.companyId, b.monthly_volume ?? null, b.agencies || null, b.days_to_pay ?? null]);
+  res.status(204).end();
+}));
+
 factoringRouter.get('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
   const r = await createRlsClient(readPool, req.auth.companyId).query(`SELECT * FROM ledger_application()`);
   res.json({ data: r.rows[0] ?? null });
 }));
 
 /** POST /api/factoring/application — start one, prefilled from the account (or return the open one). */
-factoringRouter.post('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+const estimateSchema = z.object({
+  monthly_volume: z.number().min(0).max(1e9).optional().nullable(),
+  agencies: z.string().trim().max(500).optional().nullable(),
+  typical_days_to_pay: z.number().int().min(0).max(720).optional().nullable(),
+});
+factoringRouter.post('/application', requireRole(...FINANCE_ROLES), validate(estimateSchema), asyncHandler(async (req, res) => {
+  const est = (req.body ?? {}) as z.infer<typeof estimateSchema>;
   // One Source reaches the applicant at this address, so it has to be real:
   // self-serve accounts confirm their email first.
   const v = await createRlsClient(readPool, req.auth.companyId).query<{ ok: boolean }>(
@@ -459,11 +555,13 @@ factoringRouter.post('/application', requireRole(...FINANCE_ROLES), asyncHandler
     await c.query(
       `INSERT INTO funding_applications
          (id, contact_first_name, contact_last_name, contact_email, contact_phone, legal_name,
-          address_line1, city, state_code, zip, how_heard, source_company_id, source_user_id, created_ip)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Already using One Source Ledger',$11,$12,$13)`,
+          address_line1, city, state_code, zip, how_heard, source_company_id, source_user_id, created_ip,
+          monthly_volume, agencies, typical_days_to_pay)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Already using One Source Ledger',$11,$12,$13,$14,$15,$16)`,
       [id, user.first_name, user.last_name, user.email.toLowerCase(), user.phone ?? company.phone ?? null,
        company.name, company.address_line1, company.city, company.state_code?.trim() || null, company.zip,
-       req.auth.companyId, req.auth.userId, req.ip ?? null]);
+       req.auth.companyId, req.auth.userId, req.ip ?? null,
+       est.monthly_volume ?? null, est.agencies || null, est.typical_days_to_pay ?? null]);
     return { id, status: 'draft', created: true };
   });
 

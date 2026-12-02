@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, FileText, Search, Banknote, Paperclip, Lock, ArrowRight, X } from 'lucide-react';
+import { Plus, FileText, Search, Banknote, Paperclip, Lock, ArrowRight, X, Upload } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, formatCurrency, formatDate } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth.store';
@@ -14,11 +14,13 @@ import {
 const PAGE_SIZE = 100;
 import { useFundingAccount, advanceRange, ADVANCE_RATE_TEXT, MIN_PAID_FOR_AVERAGE, dismiss, dismissedRecently } from '../../lib/funding';
 import { LogInvoiceModal } from '../../components/invoices/LogInvoiceModal';
+import { InvoiceImportModal } from '../../components/invoices/InvoiceImportModal';
 import { InvoiceDrawer } from '../../components/invoices/InvoiceDrawer';
 import { InvoiceActionModal, type ActionInvoice } from '../../components/invoices/InvoiceActionModal';
 import { RequestFundingModal } from '../../components/RequestFundingModal';
 
 interface InvoiceRow extends ActionInvoice {
+  customer_id?: string | null;
   job_name: string | null;
   job_number: string | null;
   contract_reference: string | null;
@@ -74,6 +76,7 @@ export function InvoicesPage() {
   const funding = useFundingAccount();
   // Jobs are a project-tools idea: with them off, an invoice shows its contract.
   const [showNew, setShowNew] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ invoice: InvoiceRow; action: InvoiceAction } | null>(null);
   const [fundingFor, setFundingFor] = useState<InvoiceRow | null>(null);
@@ -82,6 +85,11 @@ export function InvoicesPage() {
   // ?view=eligible and ?status=returned etc., so the dashboard and the
   // Funding page can link straight to a filtered list.
   const [params] = useSearchParams();
+  // ?import=1 / ?new=1 — the getting-started list links straight to the import or the form.
+  useEffect(() => {
+    if (params.get('import') === '1') setShowImport(true);
+    if (params.get('new') === '1') setShowNew(true);
+  }, [params]);
   const [statusFilter, setStatusFilter] = useState(() =>
     STATUS_FILTERS.some((f) => f.value === params.get('status')) ? params.get('status')! : '');
   const [view, setView] = useState<FundingView>(() => {
@@ -152,9 +160,14 @@ export function InvoicesPage() {
           </p>
         </div>
         {canEditInvoices(role) && (
-          <button onClick={() => setShowNew(true)} className="btn-primary btn-sm">
-            <Plus className="w-4 h-4" /> Log invoice
-          </button>
+          <div className="flex gap-2">
+            <button onClick={() => setShowImport(true)} className="btn-secondary btn-sm">
+              <Upload className="w-4 h-4" /> Import
+            </button>
+            <button onClick={() => setShowNew(true)} className="btn-primary btn-sm">
+              <Plus className="w-4 h-4" /> Log invoice
+            </button>
+          </div>
         )}
       </div>
 
@@ -216,7 +229,7 @@ export function InvoicesPage() {
             <p className="text-xs text-slate-500">
               {funding.isActive ? (
                 eligibleCount > 0
-                  ? <button className="text-brand-600 hover:underline" onClick={() => setView('eligible')}>
+                  ? <button className="text-link hover:underline" onClick={() => setView('eligible')}>
                       {eligibleCount} eligible for funding
                     </button>
                   : 'None waiting to be funded'
@@ -231,7 +244,7 @@ export function InvoicesPage() {
               </p>
               <p className="text-xs text-slate-500">
                 {summary.funded_open_count} invoice{summary.funded_open_count === 1 ? '' : 's'} ·{' '}
-                <Link to="/funding" className="text-brand-600 hover:underline">Funding overview</Link>
+                <Link to="/funding" className="text-link hover:underline">Funding overview</Link>
               </p>
             </div>
           )}
@@ -297,9 +310,14 @@ export function InvoicesPage() {
                     </p>
                   )}
                   {!anyInvoices && canEditInvoices(role) && (
-                    <button onClick={() => setShowNew(true)} className="btn-primary btn-sm mt-4">
-                      <Plus className="w-4 h-4" /> Log your first invoice
-                    </button>
+                    <div className="mt-4 flex flex-col sm:flex-row gap-2 justify-center">
+                      <button onClick={() => setShowImport(true)} className="btn-primary btn-sm">
+                        <Upload className="w-4 h-4" /> Import from a spreadsheet
+                      </button>
+                      <button onClick={() => setShowNew(true)} className="btn-secondary btn-sm">
+                        <Plus className="w-4 h-4" /> Log one invoice
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -309,11 +327,10 @@ export function InvoicesPage() {
                 const request = !inv.funded_id ? fundingByInvoice[inv.id] : undefined;
                 const funded = funding.isClient ? fundedBadge(inv.funded_status) : null;
                 const note = stageNote(inv);
-                const prospectCanAsk = funding.isProspect && inv.status === 'approved' && Number(inv.balance_due) > 0;
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50">
                     <td className="table-cell">
-                      <button className="font-mono text-sm font-medium text-brand-600 hover:underline text-left"
+                      <button className="font-mono text-sm font-medium text-link hover:underline text-left"
                               onClick={() => setOpenId(inv.id)}>
                         {inv.invoice_number}
                       </button>
@@ -367,12 +384,6 @@ export function InvoicesPage() {
                             <Banknote className="w-3.5 h-3.5" /> Request funding
                           </button>
                         )}
-                        {prospectCanAsk && (
-                          <button className="btn btn-sm bg-emerald-600 text-white hover:bg-emerald-700"
-                                  onClick={() => setFundingFor(inv)}>
-                            <Banknote className="w-3.5 h-3.5" /> Get paid now
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -396,6 +407,7 @@ export function InvoicesPage() {
       )}
 
       {showNew && <LogInvoiceModal onClose={() => setShowNew(false)} />}
+      {showImport && <InvoiceImportModal onClose={() => setShowImport(false)} />}
       {openId && (
         <InvoiceDrawer invoiceId={openId} fundingStatus={fundingByInvoice[openId]} onClose={() => setOpenId(null)} />
       )}
@@ -403,7 +415,7 @@ export function InvoicesPage() {
       {fundingFor && (
         <RequestFundingModal
           invoice={{ id: fundingFor.id, invoice_number: fundingFor.invoice_number, total: fundingFor.total,
-                     customer_name: fundingFor.customer_name ?? undefined }}
+                     customer_name: fundingFor.customer_name ?? undefined, customer_id: fundingFor.customer_id ?? null }}
           onClose={() => setFundingFor(null)}
         />
       )}

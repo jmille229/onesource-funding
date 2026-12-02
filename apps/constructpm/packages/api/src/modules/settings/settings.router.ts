@@ -118,6 +118,53 @@ settingsRouter.patch(
   })
 );
 
+// GET/PATCH /api/settings/email — the signed-in person's own email choices.
+settingsRouter.get(
+  '/email',
+  asyncHandler(async (req, res) => {
+    const db = createRlsClient(readPool, req.auth.companyId);
+    const r = await db.query(`SELECT summary_emails, funding_emails FROM users WHERE id = $1`, [req.auth.userId]);
+    res.json({ data: r.rows[0] });
+  })
+);
+const emailPrefsSchema = z.object({
+  summary_emails: z.enum(['monthly', 'weekly', 'off']).optional(),
+  funding_emails: z.boolean().optional(),
+}).strict();
+settingsRouter.patch(
+  '/email',
+  validate(emailPrefsSchema),
+  asyncHandler(async (req, res) => {
+    const b = req.body as z.infer<typeof emailPrefsSchema>;
+    const db = createRlsClient(writePool, req.auth.companyId);
+    const r = await db.query(
+      `UPDATE users SET summary_emails = COALESCE($2, summary_emails), funding_emails = COALESCE($3, funding_emails)
+        WHERE id = $1 RETURNING summary_emails, funding_emails`,
+      [req.auth.userId, b.summary_emails ?? null, b.funding_emails ?? null]);
+    res.json({ data: r.rows[0] });
+  })
+);
+
+// GET /api/settings/setup-status — what the dashboard's getting-started list checks off.
+settingsRouter.get(
+  '/setup-status',
+  asyncHandler(async (req, res) => {
+    const db = createRlsClient(readPool, req.auth.companyId);
+    const r = await db.query<{ company_details: boolean; invoices: number; paid_with_dates: number; open_invoices: number; agencies: number }>(
+      `SELECT (SELECT COALESCE(NULLIF(trim(address_line1), ''), NULLIF(trim(phone), '')) IS NOT NULL
+                 FROM companies WHERE id = $1)                                               AS company_details,
+              (SELECT COUNT(*)::int FROM invoices WHERE deleted_at IS NULL AND status <> 'void') AS invoices,
+              (SELECT COUNT(DISTINCT p.invoice_id)::int FROM invoice_payments p
+                 JOIN invoices i ON i.id = p.invoice_id
+                WHERE i.deleted_at IS NULL AND i.status = 'paid')                            AS paid_with_dates,
+              (SELECT COUNT(*)::int FROM invoices
+                WHERE deleted_at IS NULL AND status IN ('sent','viewed','approved','partially_paid','overdue')) AS open_invoices,
+              (SELECT COUNT(*)::int FROM contacts WHERE deleted_at IS NULL)                  AS agencies`,
+      [req.auth.companyId]);
+    res.json({ data: r.rows[0] });
+  })
+);
+
 // GET /api/settings/users
 settingsRouter.get(
   '/users',

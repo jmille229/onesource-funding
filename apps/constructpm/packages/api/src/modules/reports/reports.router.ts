@@ -53,6 +53,78 @@ reportsRouter.get('/financials', asyncHandler(async (req, res) => {
   }});
 }));
 
+// GET /api/reports/receivables — the Reports page: where the money is and how
+// fast each agency pays. For every company, not only those that factor.
+//
+//   aging     unpaid invoices by agency, bucketed by days since submitted
+//             (issued, if never marked submitted)
+//   agencies  over the last year's paid invoices: how long approval takes,
+//             how long payment takes after approval, and in total
+//   months    billed (by submitted date) and collected (by payment date),
+//             the last 12 months including this one
+reportsRouter.get('/receivables', asyncHandler(async (req, res) => {
+  const db = createRlsClient(readPool, req.auth.companyId);
+  const [aging, agencies, months] = await Promise.all([
+    db.query(`
+      WITH open AS (
+        SELECT i.customer_id, c.name AS agency, i.balance_due, i.status,
+               CURRENT_DATE - COALESCE(i.submitted_on, i.issue_date) AS age
+          FROM invoices i JOIN contacts c ON c.id = i.customer_id
+         WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft','void','paid') AND i.balance_due > 0)
+      SELECT customer_id, agency, COUNT(*)::int AS invoice_count,
+             COALESCE(SUM(balance_due) FILTER (WHERE age <= 30), 0)::float AS d0_30,
+             COALESCE(SUM(balance_due) FILTER (WHERE age BETWEEN 31 AND 60), 0)::float AS d31_60,
+             COALESCE(SUM(balance_due) FILTER (WHERE age BETWEEN 61 AND 90), 0)::float AS d61_90,
+             COALESCE(SUM(balance_due) FILTER (WHERE age > 90), 0)::float AS d90_plus,
+             COALESCE(SUM(balance_due), 0)::float AS total,
+             COALESCE(SUM(balance_due) FILTER (WHERE status IN ('approved','partially_paid')), 0)::float AS approved,
+             MAX(age)::int AS oldest_days
+        FROM open GROUP BY customer_id, agency ORDER BY total DESC`),
+    db.query(`
+      WITH pay AS (SELECT invoice_id, MAX(paid_on) AS last_paid FROM invoice_payments GROUP BY invoice_id)
+      SELECT c.name AS agency, COUNT(*)::int AS paid_count,
+             ROUND(AVG(p.last_paid - COALESCE(i.submitted_on, i.issue_date)))::int AS avg_days_to_pay,
+             ROUND(AVG(i.approved_on - i.submitted_on)
+                   FILTER (WHERE i.approved_on IS NOT NULL AND i.submitted_on IS NOT NULL AND i.approved_on >= i.submitted_on))::int AS avg_days_to_approve,
+             ROUND(AVG(p.last_paid - i.approved_on)
+                   FILTER (WHERE i.approved_on IS NOT NULL AND p.last_paid >= i.approved_on))::int AS avg_approved_to_paid,
+             MAX(p.last_paid - COALESCE(i.submitted_on, i.issue_date))::int AS slowest_days
+        FROM invoices i
+        JOIN contacts c ON c.id = i.customer_id
+        JOIN pay p ON p.invoice_id = i.id
+       WHERE i.deleted_at IS NULL AND i.status = 'paid'
+         AND p.last_paid >= CURRENT_DATE - 365
+         AND p.last_paid >= COALESCE(i.submitted_on, i.issue_date)
+       GROUP BY c.name ORDER BY paid_count DESC, agency`),
+    db.query(`
+      WITH m AS (
+        SELECT generate_series(date_trunc('month', CURRENT_DATE) - interval '11 months',
+                               date_trunc('month', CURRENT_DATE), interval '1 month')::date AS month)
+      SELECT to_char(m.month, 'YYYY-MM') AS month,
+             COALESCE((SELECT SUM(i.total) FROM invoices i
+                        WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft','void')
+                          AND date_trunc('month', COALESCE(i.submitted_on, i.issue_date)) = m.month), 0)::float AS billed,
+             COALESCE((SELECT SUM(p.amount) FROM invoice_payments p
+                        JOIN invoices i ON i.id = p.invoice_id AND i.deleted_at IS NULL
+                        WHERE date_trunc('month', p.paid_on) = m.month), 0)::float AS collected
+        FROM m ORDER BY m.month`),
+  ]);
+  const paidCount = agencies.rows.reduce((n, a) => n + Number(a['paid_count']), 0);
+  const weighted = agencies.rows.reduce((n, a) => n + Number(a['avg_days_to_pay'] ?? 0) * Number(a['paid_count']), 0);
+  res.json({ data: {
+    aging: aging.rows,
+    agencies: agencies.rows,
+    months: months.rows,
+    totals: {
+      outstanding: aging.rows.reduce((n, a) => n + Number(a['total']), 0),
+      billed_12m: months.rows.reduce((n, m) => n + Number(m['billed']), 0),
+      collected_12m: months.rows.reduce((n, m) => n + Number(m['collected']), 0),
+      avg_days_to_pay: paidCount ? Math.round(weighted / paidCount) : null,
+      paid_count: paidCount,
+    },
+  }});
+}));
+
 // GET /api/reports/ar-aging
 reportsRouter.get('/ar-aging', asyncHandler(async (req, res) => {
   const db = createRlsClient(readPool, req.auth.companyId);

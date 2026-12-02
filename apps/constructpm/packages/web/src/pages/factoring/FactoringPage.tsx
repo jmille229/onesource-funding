@@ -1,17 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, PiggyBank, Clock, FileText, Plus, CheckCircle2, Zap, Download, Printer, Search, Table2, BarChart3,
+  AlertTriangle, ArrowRight, Loader2, PiggyBank, Clock, FileText, Plus, CheckCircle2, Zap, Download, Printer, Search, Table2, BarChart3,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import { api, apiError, formatCurrency, formatDate, todayISO } from '../../lib/api';
 import { factoredInvoiceRef } from '@constructpm/shared';
 import { FundingApplicationCard } from '../../components/FundingApplicationCard';
+import { QuickEstimate } from '../../components/funding/QuickEstimate';
+import { ContactCard } from '../../components/funding/ContactCard';
+import { Proof } from '../../components/funding/Proof';
+import { YourTerms } from '../../components/funding/YourTerms';
+import { RequestTimeline } from '../../components/funding/RequestTimeline';
+import { useClientTerms } from '../../lib/fees';
+import { useFundingTerms, nearestDays, onceToday, feeFromText, type EstimateAnswers } from '../../lib/estimate';
 import { FUNDING_BADGE, FUNDING_LABEL, downloadAttachment, useInvoiceSummary } from '../../lib/invoices';
 import { advanceRange, ADVANCE_RATE_TEXT, FUNDING_TERMS, MIN_PAID_FOR_AVERAGE, RECOURSE_NOTE } from '../../lib/funding';
 import { downloadCsv } from '../../lib/download';
+import { CHART, monthLabel, niceCeil } from '../../lib/charts';
 import { useAuthStore } from '../../stores/auth.store';
 import { InvoiceDrawer } from '../../components/invoices/InvoiceDrawer';
 import { LogInvoiceModal } from '../../components/invoices/LogInvoiceModal';
@@ -55,6 +63,7 @@ interface Advance {
   collected_on: string | null;
   days_outstanding: number | null;
   days_to_recourse: number | null;
+  reserve_released: string | null;
 }
 
 interface Summary {
@@ -149,6 +158,8 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
   const readyCount = sm?.eligible_count ?? 0;
   const readyTotal = sm?.eligible_amount ?? 0;
   const approaching = Number(summary.approaching_recourse ?? 0);
+  const { data: terms } = useClientTerms();
+  const { data: contact } = useFundingTerms(api, '/apply/terms');
 
   return (
     <>
@@ -164,14 +175,14 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
         <div className="card p-4">
           <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">Advanced outstanding</p>
           <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(summary.advanced_outstanding)}</p>
-          <p className="text-xs text-slate-500 mt-0.5">{summary.outstanding_count} open advances</p>
+          <p className="text-xs text-slate-500 mt-0.5">{summary.outstanding_count} open advance{Number(summary.outstanding_count) === 1 ? '' : 's'}</p>
         </div>
         <div className="card p-4">
           <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">Reserve held</p>
           <p className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(summary.reserve_held)}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">Net expected</p>
+          <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">Still to come to you</p>
           <p className="text-xl sm:text-2xl font-bold text-green-700 mt-1 tabular-nums">{formatCurrency(summary.net_expected)}</p>
           <p className="text-xs text-slate-500 mt-0.5">Reserve less fees to date and any short payment</p>
         </div>
@@ -207,7 +218,7 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
             <strong className="text-slate-900">{readyCount} approved invoice{readyCount === 1 ? '' : 's'}</strong>{' '}
             ({formatCurrency(readyTotal)}) ready to fund — {advanceRange(readyTotal)} in advances.
           </p>
-          <span className="text-sm font-medium text-brand-600">Choose which →</span>
+          <span className="text-sm font-medium text-link">See them →</span>
         </Link>
       )}
 
@@ -216,9 +227,17 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
       <h2 className="text-base font-semibold text-slate-900 mb-3">Out with agencies now</h2>
       <AdvanceTable rows={outstanding} loading={isLoading} onOpen={onOpen} empty="Nothing funded is waiting on an agency." />
       <p className="text-xs text-slate-500 mt-3">
-        Net expected is your reserve less fees accrued to date and, if an agency paid less than the invoice,
+        Still to come to you is your reserve less fees accrued to date and, if an agency paid less than the invoice,
         the difference. It updates daily while an invoice is outstanding.
       </p>
+
+      {terms && (
+        <div className="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 mt-8 items-start">
+          <YourTerms terms={terms} />
+          <ContactCard contact={contact?.contact} heading="Questions about your account?"
+                       message="An invoice, a payment, or your terms — talk to a person at One Source." />
+        </div>
+      )}
 
       <OnboardingDocuments />
     </>
@@ -238,10 +257,10 @@ function FundingLimitCard({ limit, used, available }: { limit: number; used: num
         <div>
           <p className="text-xs text-slate-500 font-medium uppercase tracking-wide">Available to fund</p>
           <p className={`text-2xl sm:text-3xl font-bold mt-0.5 tabular-nums ${tight ? 'text-slate-400' : 'text-green-700'}`}>
-            {formatCurrency(available)}
+            {formatCurrency(available, { whole: true })}
           </p>
         </div>
-        <p className="text-sm text-slate-500 tabular-nums">{formatCurrency(used)} of {formatCurrency(limit)} in use</p>
+        <p className="text-sm text-slate-500 tabular-nums">{formatCurrency(used, { whole: true })} of {formatCurrency(limit, { whole: true })} in use</p>
       </div>
       <div className="h-2 rounded-full bg-brand-100 overflow-hidden" role="progressbar" aria-valuenow={Math.round(pct)}
            aria-valuemin={0} aria-valuemax={100} aria-label="Funding limit used">
@@ -259,15 +278,19 @@ function FundingLimitCard({ limit, used, available }: { limit: number; used: num
 interface FundingRequestRow {
   id: string; invoice_id: string; invoice_number: string | null; customer_name: string | null;
   requested_amount: string; status: string; requested_at: string; reviewed_at: string | null;
-  decline_reason: string | null;
+  decline_reason: string | null; review_started_at: string | null;
+  funded_at: string | null; funded_on: string | null; funded_amount: string | null;
 }
 
 /** Requests not yet turned into an advance: waiting on One Source, or recently declined. */
 function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
   const qc = useQueryClient();
   const cutoff = Date.now() - 60 * 86400_000;
+  // In flight; declined in the last 60 days; and funded in the last two weeks, so the timeline is seen through.
+  const recent = Date.now() - 14 * 86400_000;
   const rows = all.filter((r) => ['submitted', 'under_review'].includes(r.status)
-    || (r.status === 'declined' && Date.parse(r.reviewed_at ?? r.requested_at) >= cutoff));
+    || (r.status === 'declined' && Date.parse(r.reviewed_at ?? r.requested_at) >= cutoff)
+    || (r.status === 'approved' && Date.parse(r.funded_at ?? r.reviewed_at ?? r.requested_at) >= recent));
   if (!rows.length) return null;
 
   const withdraw = async (id: string) => {
@@ -286,14 +309,13 @@ function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
     <section className="mb-8">
       <h2 className="text-base font-semibold text-slate-900 mb-3">Funding requests</h2>
       <div className="card overflow-x-auto relative">
-        <table className="w-full min-w-[40rem]">
+        <table className="w-full min-w-[44rem]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="table-header">Invoice</th>
               <th className="table-header">Agency</th>
               <th className="table-header text-right">Amount</th>
-              <th className="table-header">Requested</th>
-              <th className="table-header">Status</th>
+              <th className="table-header">Progress</th>
               <th className="table-header"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -303,11 +325,13 @@ function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
                 <td className="table-cell font-mono font-medium">{r.invoice_number ?? '—'}</td>
                 <td className="table-cell">{r.customer_name ?? '—'}</td>
                 <td className="table-cell text-right tabular-nums">{formatCurrency(r.requested_amount)}</td>
-                <td className="table-cell text-slate-500">{formatDate(r.requested_at)}</td>
                 <td className="table-cell-wrap">
-                  <span className={FUNDING_BADGE[r.status] ?? 'badge-gray'}>{FUNDING_LABEL[r.status] ?? r.status}</span>
+                  <RequestTimeline r={r} />
                   {r.status === 'declined' && r.decline_reason && (
-                    <p className="text-xs text-slate-600 mt-1 max-w-xs">{r.decline_reason}</p>
+                    <p className="text-xs text-slate-600 mt-1.5 max-w-xs">{r.decline_reason}</p>
+                  )}
+                  {r.status === 'approved' && r.funded_amount && (
+                    <p className="text-xs text-emerald-700 mt-1.5">{formatCurrency(r.funded_amount)} sent to you</p>
                   )}
                 </td>
                 <td className="table-cell text-right">
@@ -324,72 +348,75 @@ function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
   );
 }
 
-/** Recourse countdown is the number that actually matters, so it gets colour. */
-function RecourseCell({ days }: { days: number | null }) {
-  if (days === null) return <span className="text-slate-400">—</span>;
-  const tone = days < 0 ? 'text-red-600 font-semibold' : days <= 14 ? 'text-orange-600 font-semibold' : 'text-slate-600';
-  return <span className={tone}>{days < 0 ? `${Math.abs(days)}d overdue` : `${days}d`}</span>;
-}
-
 /** Advances as a table; each row opens its invoice. */
 function AdvanceTable({ rows, loading, onOpen, empty }: {
   rows: Advance[]; loading: boolean; onOpen: (invoiceId: string) => void; empty: string;
 }) {
   return (
     <div className="card overflow-x-auto relative">
-      <table className="w-full min-w-[54rem]">
+      {/* Seven columns that fit a laptop: status sits with the invoice, the
+          funded date with the agency, and the recourse countdown with days out. */}
+      <table className="w-full min-w-[46rem]">
         <thead className="bg-slate-50 border-b border-slate-200">
           <tr>
             <th className="table-header">Invoice</th>
             <th className="table-header">Agency</th>
-            <th className="table-header">Funded</th>
-            <th className="table-header text-right">Invoice</th>
+            <th className="table-header text-right">Invoice amt</th>
             <th className="table-header text-right">Advanced</th>
             <th className="table-header text-right">Fees</th>
-            <th className="table-header text-right">Net expected</th>
+            <th className="table-header text-right">Still to come to you</th>
             <th className="table-header text-right">Days out</th>
-            <th className="table-header text-right">Recourse</th>
-            <th className="table-header">Status</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading && <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500 text-sm">Loading…</td></tr>}
+          {loading && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-500 text-sm">Loading…</td></tr>}
           {!loading && rows.length === 0 && (
             <tr>
-              <td colSpan={10} className="px-4 py-10 text-center">
+              <td colSpan={7} className="px-4 py-10 text-center">
                 <PiggyBank className="w-9 h-9 mx-auto text-slate-300 mb-2" />
                 <p className="text-slate-500 text-sm">{empty}</p>
               </td>
             </tr>
           )}
-          {rows.map((a) => (
-            <tr key={a.id} className="hover:bg-slate-50">
-              <td className="table-cell">
-                {a.invoice_id ? (
-                  <button className="font-mono font-medium text-brand-600 hover:underline" onClick={() => onOpen(a.invoice_id!)}>
-                    {factoredInvoiceRef(a)}
-                  </button>
-                ) : <span className="font-mono font-medium">{factoredInvoiceRef(a)}</span>}
-              </td>
-              <td className="table-cell-wrap min-w-[10rem] max-w-[16rem]">{a.debtor_name}</td>
-              <td className="table-cell text-slate-500">{a.advanced_on ? formatDate(a.advanced_on) : '—'}</td>
-              <td className="table-cell text-right tabular-nums">{formatCurrency(a.face_amount)}</td>
-              <td className="table-cell text-right tabular-nums">{formatCurrency(a.advance_amount)}</td>
-              <td className="table-cell text-right tabular-nums text-slate-600">{formatCurrency(a.accrued_fee)}</td>
-              <td className="table-cell text-right tabular-nums font-medium text-green-700">
-                {['advanced', 'collected', 'pending'].includes(a.status) && a.net_expected !== null
-                  ? formatCurrency(a.net_expected) : <span className="text-slate-400 font-normal">—</span>}
-              </td>
-              <td className="table-cell text-right tabular-nums">
-                {a.days_outstanding === null ? <span className="text-slate-400">—</span>
-                  : <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" />{a.days_outstanding}d</span>}
-              </td>
-              <td className="table-cell text-right tabular-nums"><RecourseCell days={a.days_to_recourse} /></td>
-              <td className="table-cell">
-                <span className={STATUS[a.status]?.badge ?? 'badge-gray'}>{STATUS[a.status]?.label ?? a.status}</span>
-              </td>
-            </tr>
-          ))}
+          {rows.map((a) => {
+            const open = ['advanced', 'collected', 'pending'].includes(a.status);
+            return (
+              <tr key={a.id} className="hover:bg-slate-50 align-top">
+                <td className="table-cell">
+                  {a.invoice_id ? (
+                    <button className="font-mono font-medium text-link hover:underline" onClick={() => onOpen(a.invoice_id!)}>
+                      {factoredInvoiceRef(a)}
+                    </button>
+                  ) : <span className="font-mono font-medium">{factoredInvoiceRef(a)}</span>}
+                  <span className={`${STATUS[a.status]?.badge ?? 'badge-gray'} block w-max mt-1`}>{STATUS[a.status]?.label ?? a.status}</span>
+                </td>
+                <td className="table-cell-wrap min-w-[10rem] max-w-[16rem]">
+                  {a.debtor_name}
+                  <span className="block text-xs text-slate-500">{a.advanced_on ? `Funded ${formatDate(a.advanced_on)}` : 'Not funded yet'}</span>
+                </td>
+                <td className="table-cell text-right tabular-nums">{formatCurrency(a.face_amount)}</td>
+                <td className="table-cell text-right tabular-nums">{formatCurrency(a.advance_amount)}</td>
+                <td className="table-cell text-right tabular-nums text-slate-600">{formatCurrency(a.accrued_fee)}</td>
+                <td className="table-cell text-right tabular-nums">
+                  {open && a.net_expected !== null
+                    ? <span className="font-medium text-green-700">{formatCurrency(a.net_expected)}</span>
+                    : a.reserve_released !== null
+                      ? <span className="text-slate-500">{formatCurrency(a.reserve_released)}<span className="block text-xs">paid to you</span></span>
+                      : <span className="text-slate-400">—</span>}
+                </td>
+                <td className="table-cell text-right tabular-nums">
+                  {a.days_outstanding === null ? <span className="text-slate-400">—</span>
+                    : <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" />{a.days_outstanding}d</span>}
+                  {a.days_to_recourse !== null
+                    ? <span className={`block text-xs ${a.days_to_recourse < 0 ? 'text-red-600 font-semibold'
+                        : a.days_to_recourse <= 14 ? 'text-orange-600 font-semibold' : 'text-slate-500'}`}>
+                        {a.days_to_recourse < 0 ? `${-a.days_to_recourse}d past recourse` : `${a.days_to_recourse}d to recourse`}
+                      </span>
+                    : a.status === 'closed' && <span className="block text-xs text-slate-500">settled</span>}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -413,7 +440,7 @@ function FundedInvoices({ onOpen }: { onOpen: (invoiceId: string) => void }) {
 
   const exportCsv = () => downloadCsv(`funded-invoices-${todayISO()}.csv`,
     ['Invoice #', 'Agency', 'Funded on', 'Invoice amount', 'Advanced', 'Reserve', 'Fees', 'Agency paid on',
-     'Net expected', 'Days outstanding', 'Status'],
+     'Still to come to you', 'Days outstanding', 'Status'],
     rows.map((a) => [factoredInvoiceRef(a), a.debtor_name, a.advanced_on?.slice(0, 10), Number(a.face_amount).toFixed(2),
       Number(a.advance_amount).toFixed(2), Number(a.reserve_amount).toFixed(2), Number(a.accrued_fee).toFixed(2),
       a.collected_on?.slice(0, 10), ['advanced', 'collected', 'pending'].includes(a.status) && a.net_expected !== null
@@ -589,7 +616,7 @@ function Statements({ onOpen }: { onOpen: (invoiceId: string) => void }) {
                     <td className="table-cell text-slate-500">{formatDate(l.date)}</td>
                     <td className="table-cell">
                       {l.invoice_id ? (
-                        <button className="font-mono text-brand-600 hover:underline" onClick={() => onOpen(l.invoice_id!)}>
+                        <button className="font-mono text-link hover:underline" onClick={() => onOpen(l.invoice_id!)}>
                           {l.invoice_number ?? '—'}
                         </button>
                       ) : <span className="font-mono">{l.invoice_number ?? '—'}</span>}
@@ -677,8 +704,6 @@ interface InsightsData {
               avg_days_to_pay: number | null; slowest_days: number | null; short_paid: number }[];
 }
 
-const monthLabel = (m: string, long = false) =>
-  new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', { month: long ? 'long' : 'short', year: long ? 'numeric' : undefined, timeZone: 'UTC' });
 const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(n < 0.1 ? 1 : 0)}%`);
 
 function Insights() {
@@ -832,7 +857,7 @@ function MonthlyChart({ months }: { months: InsightsData['months'] }) {
           return (
             <g key={m.month}>
               {m.funded > 0 && (
-                <path fill={hover === null || hover === i ? '#2563eb' : '#93c5fd'}
+                <path fill={hover === null || hover === i ? CHART.navy : CHART.navyDim}
                       d={`M${x},${T + ih} V${yt + r} Q${x},${yt} ${x + r},${yt} H${x + bw - r} Q${x + bw},${yt} ${x + bw},${yt + r} V${T + ih} Z`} />
               )}
               <text x={L + i * band + band / 2} y={H - 8} textAnchor="middle" fontSize={11} fill="#64748b">
@@ -863,13 +888,6 @@ function MonthlyChart({ months }: { months: InsightsData['months'] }) {
   );
 }
 
-/** A round axis top just above the largest value: 1, 2 or 5 × a power of ten. */
-function niceCeil(v: number): number {
-  if (v <= 0) return 1000;
-  const p = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
-  return 10 * p;
-}
 
 // ─── Application documents ────────────────────────────────────────────────────
 
@@ -917,6 +935,18 @@ function OnboardingDocuments() {
  */
 function GetPaidNow() {
   const { data: sm } = useInvoiceSummary();
+  const { data: terms } = useFundingTerms(api, '/apply/terms');
+  const { data: inputs } = useQuery<{ monthly_volume: number | null; agencies: string[]; typical_days_to_pay: number | null }>({
+    queryKey: ['estimate-inputs'],
+    queryFn: () => api.get('/factoring/estimate-inputs').then((r) => r.data.data),
+  });
+  const [answers, setAnswers] = useState<EstimateAnswers | null>(null);
+  // Counted once a day per company: who looks at funding (the console's funnel).
+  useEffect(() => {
+    if (onceToday('app-viewed')) void api.post('/factoring/funnel', { stage: 'viewed' }).catch(() => {});
+  }, []);
+  const funnel = (stage: 'estimated' | 'booked_call', a?: EstimateAnswers) =>
+    void api.post('/factoring/funnel', { stage, ...(a ? { monthly_volume: a.monthly_volume, agencies: a.agencies || null, days_to_pay: a.days_to_pay } : {}) }).catch(() => {});
   const approvedTotal = sm?.approved_unfunded_amount ?? 0;
   const approvedCount = sm?.approved_unfunded_count ?? 0;
   const waiting = sm?.awaiting_amount ?? 0;
@@ -951,6 +981,33 @@ function GetPaidNow() {
         </div>
       </div>
 
+      <section className="card p-5 sm:p-6 mt-4" aria-labelledby="est-title">
+        <h2 id="est-title" className="text-base font-semibold text-slate-900">What would it mean for you?</h2>
+        <p className="text-sm text-slate-500 mt-0.5 mb-4">
+          {inputs?.monthly_volume ? 'We’ve filled this in from your invoices — change anything that’s off.' : 'Three quick questions.'}
+        </p>
+        {inputs ? (
+          <QuickEstimate
+            feeFrom={terms?.fee_from_pct}
+            initial={{
+              monthly_volume: inputs.monthly_volume,
+              agencies: inputs.agencies.join(', '),
+              days_to_pay: inputs.typical_days_to_pay ? nearestDays(inputs.typical_days_to_pay) : null,
+            }}
+            hints={{
+              monthly_volume: inputs.monthly_volume ? 'Your average over the last six months.' : undefined,
+              agencies: inputs.agencies.length ? 'The agencies you’ve billed most this year.' : undefined,
+              days_to_pay: inputs.typical_days_to_pay ? `Your paid invoices took ${inputs.typical_days_to_pay} days on average.` : undefined,
+            }}
+            onEstimate={(a) => { setAnswers(a); funnel('estimated', a); }}
+          >
+            {() => (
+              <a href="#setup" className="btn-primary">Set up funding <ArrowRight className="w-4 h-4" /></a>
+            )}
+          </QuickEstimate>
+        ) : <Loader2 className="w-5 h-5 animate-spin text-slate-400" />}
+      </section>
+
       <div className="card p-5 sm:p-6 mt-4">
         <p className="font-semibold text-slate-900 mb-3">How it works</p>
         <ol className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm text-slate-600">
@@ -971,13 +1028,21 @@ function GetPaidNow() {
         </ol>
         <div className="text-xs text-slate-500 mt-4 space-y-1">
           <p>You choose invoice by invoice. Anything you don&rsquo;t fund stays exactly as it is.</p>
-          <p>{RECOURSE_NOTE} Your fees are set out in your agreement before you fund anything.</p>
+          <p>
+            {terms?.fee_from_pct ? `${feeFromText(terms.fee_from_pct)}, tied to how long the agency takes to pay. ` : ''}
+            {RECOURSE_NOTE} Your fees are set out in your agreement before you fund anything.
+          </p>
           <p className="font-medium text-slate-600">{FUNDING_TERMS}.</p>
         </div>
       </div>
 
-      <div className="card p-5 sm:p-6 mt-4">
-        <FundingApplicationCard />
+      <div id="setup" className="card p-5 sm:p-6 mt-4 scroll-mt-20">
+        <FundingApplicationCard estimate={answers} />
+      </div>
+
+      <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4 mt-4 items-start">
+        <ContactCard contact={terms?.contact} onBook={() => funnel('booked_call')} />
+        <Proof />
       </div>
     </div>
   );

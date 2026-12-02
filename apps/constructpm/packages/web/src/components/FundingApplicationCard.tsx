@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { EstimateAnswers } from '../lib/estimate';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Loader2 } from 'lucide-react';
@@ -23,7 +24,11 @@ export const fundingApplicationKey = ['funding-application'] as const;
  * they go. ("Set up funding", not "apply": it's a one-time setup, not a loan.) Shows where it stands — not started, started, sent back for more,
  * or with One Source — with the one thing to do next.
  */
-export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void }) {
+export function FundingApplicationCard({ onNavigate, estimate }: {
+  onNavigate?: () => void;
+  /** The quick estimate's answers, carried into the application when it's started. */
+  estimate?: EstimateAnswers | null;
+}) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [starting, setStarting] = useState(false);
@@ -43,7 +48,9 @@ export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void
   const start = async () => {
     setStarting(true);
     try {
-      await api.post('/factoring/application');
+      await api.post('/factoring/application', estimate ? {
+        monthly_volume: estimate.monthly_volume, agencies: estimate.agencies || null, typical_days_to_pay: estimate.days_to_pay,
+      } : {});
       await qc.invalidateQueries({ queryKey: fundingApplicationKey });
       open();
     } catch (e) {
@@ -55,7 +62,7 @@ export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void
 
   if (isLoading) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>;
 
-  const phone = <a className="font-medium text-brand-700 hover:underline" href={`tel:${OS_PHONE_TEL}`}>{OS_PHONE}</a>;
+  const phone = <a className="font-medium text-link hover:underline" href={`tel:${OS_PHONE_TEL}`}>{OS_PHONE}</a>;
 
   if (app && (app.status === 'submitted' || app.status === 'in_review')) {
     return (

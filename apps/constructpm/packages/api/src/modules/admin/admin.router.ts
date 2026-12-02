@@ -21,6 +21,7 @@ import { monitoringEnabled } from '../../lib/monitoring.js';
 import { scanningEnabled, clamdPing } from '../../lib/scanner.js';
 import { applicationsAdminRouter } from './applications.admin.js';
 import { clientsAdminRouter } from './clients.admin.js';
+import { funnelAdminRouter } from './funnel.admin.js';
 import { APPROVAL_DOC_TYPES } from '@constructpm/shared';
 import {
   asyncHandler, validate, authenticatePlatform, authRateLimit, consumeMfaAttempt, operatorRateLimit, logger, refreshRateLimit,
@@ -196,6 +197,8 @@ adminRouter.use(googleMailAdminRouter);
 // Funding applications (apply.os-funding.com) and their requirements.
 adminRouter.use(applicationsAdminRouter);
 adminRouter.use(clientsAdminRouter);
+// Contact card, "fees from", and the funnel into funding.
+adminRouter.use(funnelAdminRouter);
 
 adminRouter.get('/me', asyncHandler(async (req, res) => {
   res.json({ data: req.platform });
@@ -1056,6 +1059,19 @@ adminRouter.get('/requests/:id/documents/:fileId/download', asyncHandler(async (
 // ─── Underwriting ─────────────────────────────────────────────────────────────
 
 /** The full decision: every hard stop, every scored factor, and the inputs behind them. */
+/**
+ * An operator opened the request: the client's timeline moves to "In review"
+ * (with the time), once. Later opens change nothing.
+ */
+adminRouter.post('/requests/:id/review-started', asyncHandler(async (req, res) => {
+  await pool().query(
+    `UPDATE funding_requests
+        SET status = CASE WHEN status = 'submitted' THEN 'under_review'::funding_request_status ELSE status END,
+            review_started_at = COALESCE(review_started_at, NOW())
+      WHERE id = $1 AND status IN ('submitted', 'under_review') AND review_started_at IS NULL`, [req.params['id']]);
+  res.status(204).end();
+}));
+
 adminRouter.get('/requests/:id/decision', asyncHandler(async (req, res) => {
   const r = await pool().query(
     `SELECT d.*, p.email AS overridden_by_email

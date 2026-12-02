@@ -154,11 +154,11 @@ async function accessToken(c: GoogleClient, refreshToken: string, key: string): 
   return b.access_token;
 }
 
-export interface OutgoingMail { from: string; to: string; subject: string; text: string; replyTo?: string }
+export interface OutgoingMail { from: string; to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string> }
 
 /** The message as Gmail wants it: RFC 5322, base64url. */
 export async function rawMessage(m: OutgoingMail): Promise<string> {
-  const buf = await new MailComposer({ from: m.from, to: m.to, subject: m.subject, text: m.text, replyTo: m.replyTo })
+  const buf = await new MailComposer({ from: m.from, to: m.to, subject: m.subject, text: m.text, replyTo: m.replyTo, headers: m.headers })
     .compile().build();
   return buf.toString('base64url');
 }

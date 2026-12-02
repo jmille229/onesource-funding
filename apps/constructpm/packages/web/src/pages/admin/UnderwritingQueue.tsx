@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ShieldAlert, ShieldCheck, ShieldQuestion, ChevronDown, ChevronRight,
@@ -95,6 +95,11 @@ function DecisionPanel({ requestId, onChanged }: { requestId: string; onChanged:
   const qc = useQueryClient();
   const [overriding, setOverriding] = useState<Action | null>(null);
   const [reason, setReason] = useState('');
+
+  // Opening it is the start of review: the client sees "In review" from now.
+  useEffect(() => {
+    void adminApi.post(`/requests/${requestId}/review-started`).catch(() => {});
+  }, [requestId]);
 
   const { data, isLoading, isError } = useQuery<Decision>({
     queryKey: ['admin-decision', requestId],

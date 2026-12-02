@@ -92,7 +92,7 @@ const notConfigured = () => Object.assign(
   { status: 409 });
 
 /** Sends one message by whichever route is set up. Throws on failure. */
-async function deliver(m: { to: string; subject: string; text: string }): Promise<'google' | 'smtp'> {
+async function deliver(m: { to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string> }): Promise<'google' | 'smtp'> {
   const g = await googleConnection();
   if (g && googleClient) {
     try {
@@ -110,6 +110,16 @@ async function deliver(m: { to: string; subject: string; text: string }): Promis
   if (!transport) throw notConfigured();
   await transport.sendMail({ from: env.EMAIL_FROM, ...m });
   return 'smtp';
+}
+
+/**
+ * A message to a client (funding updates, summaries) where the caller needs to
+ * know it went: throws on failure, so the sender can try again next time
+ * rather than recording it as sent. Mail not being set up at all throws with
+ * status 409.
+ */
+export async function sendEmail(m: { to: string; subject: string; text: string; replyTo?: string; headers?: Record<string, string> }): Promise<void> {
+  await deliver(m);
 }
 
 export async function notify(opts: { to: string | null; subject: string; text: string }): Promise<void> {

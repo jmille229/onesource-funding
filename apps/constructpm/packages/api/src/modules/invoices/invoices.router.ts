@@ -7,6 +7,7 @@ import { asyncHandler, validate, requireRole } from '../../middleware/index.js';
 import { SUBMISSION_METHODS } from '@constructpm/shared';
 import { notify, OPS_INBOX } from '../../lib/mailer.js';
 import { businessToday } from '../../lib/dates.js';
+import { IMPORT_FIELDS, MAX_IMPORT_ROWS, planInvoiceImport, numberKey, type ImportRow } from './invoice-import.js';
 
 export const invoicesRouter = Router();
 
@@ -360,6 +361,75 @@ invoicesRouter.patch('/:id/return', requireRole('owner','admin','project_manager
  * they must confirm it, and the report goes on One Source's ledger and to the
  * ops inbox at once.
  */
+/**
+ * Import invoices from a spreadsheet the browser has read and mapped (see
+ * invoice-import.ts). dry_run returns the plan — what each row becomes —
+ * without writing; otherwise the rows that can be imported are, in one
+ * transaction, and the rest are reported back.
+ */
+const importSchema = z.object({
+  rows: z.array(z.record(z.enum(IMPORT_FIELDS), z.union([z.string().max(2000), z.number(), z.null()]))).min(1).max(MAX_IMPORT_ROWS),
+  dry_run: z.boolean().default(true),
+});
+invoicesRouter.post('/import', requireRole('owner','admin','project_manager','accountant'), validate(importSchema), asyncHandler(async (req, res) => {
+  const body = req.body as z.infer<typeof importSchema>;
+  const companyId = req.auth.companyId;
+  const result = await withTransaction(companyId, async (c) => {
+    const [nums, agencies, jobs] = await Promise.all([
+      c.query<{ k: string }>(`SELECT DISTINCT invoice_number_key(invoice_number) k FROM invoices
+                               WHERE deleted_at IS NULL AND status <> 'void' AND invoice_number IS NOT NULL`),
+      c.query<{ id: string; name: string }>(`SELECT id, name FROM contacts WHERE deleted_at IS NULL ORDER BY created_at`),
+      c.query<{ id: string; name: string; job_number: string | null }>(`SELECT id, name, job_number FROM jobs WHERE deleted_at IS NULL`),
+    ]);
+    const plan = planInvoiceImport(body.rows as ImportRow[], {
+      today: today(),
+      existingNumbers: new Set(nums.rows.map((r) => r.k).filter(Boolean)),
+      agencies: agencies.rows, jobs: jobs.rows,
+    });
+    if (body.dry_run || plan.invoices.length === 0) return { plan, created: 0 };
+
+    const agencyIds = new Map<string, string>();
+    for (const inv of plan.invoices) {
+      if (inv.agency_id || agencyIds.has(inv.agency_key)) continue;
+      const r = await c.query<{ id: string }>(
+        `INSERT INTO contacts (company_id, name, type) VALUES ($1, $2, 'customer') RETURNING id`, [companyId, inv.agency]);
+      agencyIds.set(inv.agency_key, r.rows[0]!.id);
+    }
+    const cnt = await c.query<{ count: string }>(`SELECT COUNT(*) count FROM invoices WHERE company_id=$1`, [companyId]);
+    let next = parseInt(cnt.rows[0]?.count ?? '0');
+    const taken = new Set([...nums.rows.map((r) => r.k), ...plan.invoices.flatMap((i) => i.invoice_number ? [numberKey(i.invoice_number)] : [])]);
+    for (const inv of plan.invoices) {
+      let num = inv.invoice_number;
+      while (!num) {
+        const candidate = `INV-${String(++next).padStart(4, '0')}`;
+        if (!taken.has(numberKey(candidate))) { num = candidate; taken.add(numberKey(candidate)); }
+      }
+      const balance = Math.round((inv.amount - inv.paid_amount) * 100) / 100;
+      const r = await c.query<{ id: string }>(
+        `INSERT INTO invoices
+           (company_id, job_id, customer_id, invoice_number, status, issue_date, due_date,
+            subtotal, tax_rate, tax_amount, total, paid_amount, balance_due, notes, created_by,
+            submitted_on, sent_at, contract_reference, approved_on, returned_on)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,$8,$9,$10,$11,$12,$13,
+                 CASE WHEN $13::date IS NOT NULL THEN $13::date::timestamptz END,$14,$15,
+                 CASE WHEN $5::invoice_status = 'returned' THEN $16::date END)
+         RETURNING id`,
+        [companyId, inv.job_id, inv.agency_id ?? agencyIds.get(inv.agency_key), num, inv.status, inv.invoice_date, inv.due_date,
+         inv.amount.toFixed(2), inv.paid_amount.toFixed(2), balance.toFixed(2), inv.notes, req.auth.userId,
+         inv.submitted_on, inv.contract_reference, inv.approved_on, today()]);
+      if (inv.paid_on && inv.paid_amount > 0) {
+        await c.query(
+          `INSERT INTO invoice_payments (company_id, invoice_id, amount, paid_on, reference, recorded_by)
+           VALUES ($1,$2,$3,$4,'Imported',$5)`,
+          [companyId, r.rows[0]!.id, inv.paid_amount.toFixed(2), inv.paid_on, req.auth.userId]);
+      }
+    }
+    return { plan, created: plan.invoices.length };
+  });
+  const { plan, created } = result;
+  res.json({ data: { dry_run: body.dry_run, created, counts: plan.counts, new_agencies: plan.new_agencies, lines: plan.lines } });
+}));
+
 invoicesRouter.patch('/:id/record-payment', requireRole('owner','admin','accountant'), validate(paymentSchema), asyncHandler(async (req, res) => {
   const b = req.body as z.infer<typeof paymentSchema>;
   const paidOn = b.paid_on ?? today();

@@ -7,9 +7,10 @@ import { api, apiError, formatCurrency } from '../lib/api';
 import { uploadInvoiceDocument } from '../lib/invoices';
 import { advanceRange } from '../lib/funding';
 import { FundingApplicationCard } from './FundingApplicationCard';
+import { useClientTerms, feePctAt, pctText, type ClientTerms } from '../lib/fees';
 
 interface Props {
-  invoice: { id: string; invoice_number: string; total: string | number; customer_name?: string };
+  invoice: { id: string; invoice_number: string; total: string | number; customer_name?: string | null; customer_id?: string | null };
   onClose: () => void;
 }
 
@@ -47,6 +48,7 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
   });
 
   const isClient = summary?.enabled === true && summary?.status === 'active';
+  const { data: terms } = useClientTerms(isClient);
 
   const accepted = (requirement?.accepted ?? ['approved_invoice']) as DocType[];
   const chosenType = (proofType || accepted[0]) as DocType;
@@ -140,6 +142,8 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
                 </div>
               );
             })()}
+
+            {terms && <WhatYouGet invoice={invoice} terms={terms} agency={requirement?.agency_name || invoice.customer_name || 'the agency'} />}
 
             {/* The agency's rule, and what's already on file against it. */}
             <div>
@@ -240,6 +244,38 @@ export function RequestFundingModal({ invoice, onClose }: Props) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Before they ask: the money now, and the fee — worked out at how long this
+ * agency has taken to pay after approval before (or overall), else the fee
+ * at a few points so they can see how it moves.
+ */
+function WhatYouGet({ invoice, terms, agency }: { invoice: Props['invoice']; terms: ClientTerms; agency: string }) {
+  const total = Number(invoice.total);
+  const advance = Math.round(total * terms.advance_rate_pct) / 100;
+  const own = invoice.customer_id ? terms.approval_to_paid.by_agency[invoice.customer_id] : undefined;
+  const days = own ?? terms.approval_to_paid.overall;
+  const pct = days !== null && days !== undefined ? feePctAt(terms, days) : null;
+  const fee = pct !== null ? Math.round(total * pct) / 100 : null;
+  return (
+    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm" aria-label="What you’d get">
+      <p className="text-slate-700">You’d get, once it’s funded</p>
+      <p className="text-2xl font-bold tabular-nums text-slate-900">{formatCurrency(advance)}</p>
+      <p className="text-slate-600">{pctText(terms.advance_rate_pct)} of {formatCurrency(total)}.</p>
+      {pct !== null && fee !== null && days !== null && days !== undefined ? (
+        <p className="text-slate-700 mt-2">
+          If {agency} pays in about {days} days {own !== undefined ? 'like it has before' : '(your agencies’ usual pace)'}, the fee is{' '}
+          <strong>{pctText(pct)} ({formatCurrency(fee)})</strong> and about <strong>{formatCurrency(Math.max(0, total - advance - fee))}</strong> more comes to you then.
+        </p>
+      ) : (
+        <p className="text-slate-700 mt-2">
+          The fee depends on how soon {agency} pays: {pctText(feePctAt(terms, 10))} within 10 days,{' '}
+          {pctText(feePctAt(terms, 30))} within 30, {pctText(feePctAt(terms, 60))} within 60.
+        </p>
+      )}
     </div>
   );
 }

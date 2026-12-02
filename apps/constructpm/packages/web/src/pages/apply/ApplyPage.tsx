@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, FileText, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock, FileText, Loader2, RotateCcw } from 'lucide-react';
 import {
   applyApi, applyError, setApplicationToken, tokenFromLocation,
   type ApplicationState, type Requirement,
@@ -7,6 +7,10 @@ import {
 import { formatDate } from '../../lib/api';
 import { ApplyShell, Field, OS_PHONE, OS_PHONE_TEL } from './shared';
 import { ApplicationWizard } from './ApplicationWizard';
+import { QuickEstimate } from '../../components/funding/QuickEstimate';
+import { ContactCard } from '../../components/funding/ContactCard';
+import { Proof } from '../../components/funding/Proof';
+import { useFundingTerms, trackWebFunnel, type EstimateAnswers } from '../../lib/estimate';
 
 /**
  * apply.os-funding.com — the funding application, for prospects who don't
@@ -123,6 +127,11 @@ function Notice({ icon, title, children }: { icon: React.ReactNode; title: strin
 
 function StartScreen({ onStarted }: { onStarted: (token: string) => void }) {
   const [form, setForm] = useState({ first_name: '', last_name: '', email: '', phone: '', legal_name: '' });
+  // Step one is the quick estimate; its answers ride along into the application.
+  const [estimateAnswers, setEstimateAnswers] = useState<EstimateAnswers | null>(null);
+  const [step, setStep] = useState<'estimate' | 'details'>('estimate');
+  const { data: terms } = useFundingTerms(applyApi, '/terms');
+  useEffect(() => { trackWebFunnel('viewed'); }, []);
   const [trap, setTrap] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +159,10 @@ function StartScreen({ onStarted }: { onStarted: (token: string) => void }) {
     try {
       const r = await applyApi.post('/start', {
         ...form, phone: form.phone.trim() || null, ...(trap ? { company_website: trap } : {}),
+        ...(estimateAnswers ? {
+          monthly_volume: estimateAnswers.monthly_volume, agencies: estimateAnswers.agencies || null,
+          typical_days_to_pay: estimateAnswers.days_to_pay,
+        } : {}),
       });
       onStarted(r.data.data.token as string);
     } catch (err) {
@@ -192,6 +205,12 @@ function StartScreen({ onStarted }: { onStarted: (token: string) => void }) {
             </ul>
           )}
         </div>
+
+        <div className="mt-8 space-y-4">
+          <Proof quotes={1} />
+          <ContactCard contact={terms?.contact} tone="web" onBook={() => trackWebFunnel('booked_call')}
+                       heading="Questions first? Talk to a person." />
+        </div>
       </section>
 
       <section className="card p-5 sm:p-7">
@@ -201,11 +220,36 @@ function StartScreen({ onStarted }: { onStarted: (token: string) => void }) {
             <p>{unavailable}</p>
             <p>Call <a className="font-medium text-os-navy hover:underline" href={`tel:${OS_PHONE_TEL}`}>{OS_PHONE}</a>.</p>
           </div>
+        ) : step === 'estimate' ? (
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">See what you could get</h2>
+            <p className="text-sm text-slate-500 mt-0.5 mb-4">Three quick questions, then your estimate. No contact details needed.</p>
+            <QuickEstimate tone="web" feeFrom={terms?.fee_from_pct}
+                           onEstimate={(a) => { setEstimateAnswers(a); trackWebFunnel('estimated', a); }}>
+              {() => (
+                <button type="button" className="btn-os w-full py-2.5" onClick={() => setStep('details')}>
+                  Start my application <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </QuickEstimate>
+            <p className="text-sm text-slate-500 mt-5 pt-4 border-t border-slate-100">
+              Already know you want to apply?{' '}
+              <button type="button" className="font-medium text-os-navy hover:underline" onClick={() => setStep('details')}>
+                Start your application
+              </button>
+            </p>
+          </div>
         ) : (
           <form onSubmit={(e) => void submit(e)} className="space-y-4">
             <div>
+              <button type="button" className="text-sm text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 mb-2"
+                      onClick={() => setStep('estimate')}>
+                <ArrowLeft className="w-3.5 h-3.5" /> {estimateAnswers ? 'Back to my estimate' : 'Get an estimate first'}
+              </button>
               <h2 className="text-lg font-semibold text-slate-900">Start your application</h2>
-              <p className="text-sm text-slate-500 mt-0.5">No account needed.</p>
+              <p className="text-sm text-slate-500 mt-0.5">
+                No account needed.{estimateAnswers ? ' Your answers are carried over.' : ''}
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <Field label="First name" htmlFor="a_first">
