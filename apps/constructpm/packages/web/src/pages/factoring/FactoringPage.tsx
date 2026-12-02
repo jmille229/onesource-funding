@@ -1,14 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, PiggyBank, Clock, FileText, Plus, CheckCircle2, Zap, Download, Printer, Search, Table2, BarChart3,
+  AlertTriangle, ArrowRight, Loader2, PiggyBank, Clock, FileText, Plus, CheckCircle2, Zap, Download, Printer, Search, Table2, BarChart3,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { toast } from 'sonner';
 import { api, apiError, formatCurrency, formatDate, todayISO } from '../../lib/api';
 import { factoredInvoiceRef } from '@constructpm/shared';
 import { FundingApplicationCard } from '../../components/FundingApplicationCard';
+import { QuickEstimate } from '../../components/funding/QuickEstimate';
+import { ContactCard } from '../../components/funding/ContactCard';
+import { Proof } from '../../components/funding/Proof';
+import { useFundingTerms, nearestDays, onceToday, feeFromText, type EstimateAnswers } from '../../lib/estimate';
 import { FUNDING_BADGE, FUNDING_LABEL, downloadAttachment, useInvoiceSummary } from '../../lib/invoices';
 import { advanceRange, ADVANCE_RATE_TEXT, FUNDING_TERMS, MIN_PAID_FOR_AVERAGE, RECOURSE_NOTE } from '../../lib/funding';
 import { downloadCsv } from '../../lib/download';
@@ -913,6 +917,18 @@ function OnboardingDocuments() {
  */
 function GetPaidNow() {
   const { data: sm } = useInvoiceSummary();
+  const { data: terms } = useFundingTerms(api, '/apply/terms');
+  const { data: inputs } = useQuery<{ monthly_volume: number | null; agencies: string[]; typical_days_to_pay: number | null }>({
+    queryKey: ['estimate-inputs'],
+    queryFn: () => api.get('/factoring/estimate-inputs').then((r) => r.data.data),
+  });
+  const [answers, setAnswers] = useState<EstimateAnswers | null>(null);
+  // Counted once a day per company: who looks at funding (the console's funnel).
+  useEffect(() => {
+    if (onceToday('app-viewed')) void api.post('/factoring/funnel', { stage: 'viewed' }).catch(() => {});
+  }, []);
+  const funnel = (stage: 'estimated' | 'booked_call', a?: EstimateAnswers) =>
+    void api.post('/factoring/funnel', { stage, ...(a ? { monthly_volume: a.monthly_volume, agencies: a.agencies || null, days_to_pay: a.days_to_pay } : {}) }).catch(() => {});
   const approvedTotal = sm?.approved_unfunded_amount ?? 0;
   const approvedCount = sm?.approved_unfunded_count ?? 0;
   const waiting = sm?.awaiting_amount ?? 0;
@@ -947,6 +963,33 @@ function GetPaidNow() {
         </div>
       </div>
 
+      <section className="card p-5 sm:p-6 mt-4" aria-labelledby="est-title">
+        <h2 id="est-title" className="text-base font-semibold text-slate-900">What would it mean for you?</h2>
+        <p className="text-sm text-slate-500 mt-0.5 mb-4">
+          {inputs?.monthly_volume ? 'We’ve filled this in from your invoices — change anything that’s off.' : 'Three quick questions.'}
+        </p>
+        {inputs ? (
+          <QuickEstimate
+            feeFrom={terms?.fee_from_pct}
+            initial={{
+              monthly_volume: inputs.monthly_volume,
+              agencies: inputs.agencies.join(', '),
+              days_to_pay: inputs.typical_days_to_pay ? nearestDays(inputs.typical_days_to_pay) : null,
+            }}
+            hints={{
+              monthly_volume: inputs.monthly_volume ? 'Your average over the last six months.' : undefined,
+              agencies: inputs.agencies.length ? 'The agencies you’ve billed most this year.' : undefined,
+              days_to_pay: inputs.typical_days_to_pay ? `Your paid invoices took ${inputs.typical_days_to_pay} days on average.` : undefined,
+            }}
+            onEstimate={(a) => { setAnswers(a); funnel('estimated', a); }}
+          >
+            {() => (
+              <a href="#setup" className="btn-primary">Set up funding <ArrowRight className="w-4 h-4" /></a>
+            )}
+          </QuickEstimate>
+        ) : <Loader2 className="w-5 h-5 animate-spin text-slate-400" />}
+      </section>
+
       <div className="card p-5 sm:p-6 mt-4">
         <p className="font-semibold text-slate-900 mb-3">How it works</p>
         <ol className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm text-slate-600">
@@ -967,13 +1010,21 @@ function GetPaidNow() {
         </ol>
         <div className="text-xs text-slate-500 mt-4 space-y-1">
           <p>You choose invoice by invoice. Anything you don&rsquo;t fund stays exactly as it is.</p>
-          <p>{RECOURSE_NOTE} Your fees are set out in your agreement before you fund anything.</p>
+          <p>
+            {terms?.fee_from_pct ? `${feeFromText(terms.fee_from_pct)}, tied to how long the agency takes to pay. ` : ''}
+            {RECOURSE_NOTE} Your fees are set out in your agreement before you fund anything.
+          </p>
           <p className="font-medium text-slate-600">{FUNDING_TERMS}.</p>
         </div>
       </div>
 
-      <div className="card p-5 sm:p-6 mt-4">
-        <FundingApplicationCard />
+      <div id="setup" className="card p-5 sm:p-6 mt-4 scroll-mt-20">
+        <FundingApplicationCard estimate={answers} />
+      </div>
+
+      <div className="grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4 mt-4 items-start">
+        <ContactCard contact={terms?.contact} onBook={() => funnel('booked_call')} />
+        <Proof />
       </div>
     </div>
   );

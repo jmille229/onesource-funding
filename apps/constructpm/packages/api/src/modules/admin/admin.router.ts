@@ -21,6 +21,7 @@ import { monitoringEnabled } from '../../lib/monitoring.js';
 import { scanningEnabled, clamdPing } from '../../lib/scanner.js';
 import { applicationsAdminRouter } from './applications.admin.js';
 import { clientsAdminRouter } from './clients.admin.js';
+import { funnelAdminRouter } from './funnel.admin.js';
 import { APPROVAL_DOC_TYPES } from '@constructpm/shared';
 import {
   asyncHandler, validate, authenticatePlatform, authRateLimit, consumeMfaAttempt, operatorRateLimit, logger, refreshRateLimit,
@@ -196,6 +197,8 @@ adminRouter.use(googleMailAdminRouter);
 // Funding applications (apply.os-funding.com) and their requirements.
 adminRouter.use(applicationsAdminRouter);
 adminRouter.use(clientsAdminRouter);
+// Contact card, "fees from", and the funnel into funding.
+adminRouter.use(funnelAdminRouter);
 
 adminRouter.get('/me', asyncHandler(async (req, res) => {
   res.json({ data: req.platform });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
-import { readPool, createRlsClient, withTransaction } from '../../lib/db.js';
+import { readPool, writePool, createRlsClient, withTransaction } from '../../lib/db.js';
 import { parsePagination } from '../../lib/pagination.js';
 import { notify, OPS_INBOX } from '../../lib/mailer.js';
 import { asyncHandler, requireRole, validate } from '../../middleware/index.js';
@@ -424,13 +424,71 @@ factoringRouter.patch('/requests/:id/withdraw', requireRole(...FINANCE_ROLES), a
 const OPEN_APPLICATION = ['draft', 'submitted', 'in_review', 'docs_requested'];
 
 /** GET /api/factoring/application — this company's latest application, or null. */
+/**
+ * GET /api/factoring/estimate-inputs — the quick estimate's three answers,
+ * from the company's own invoices where there's enough to say: what it bills
+ * in a typical month (the last six), the agencies it bills most, and how long
+ * they take to pay.
+ */
+factoringRouter.get('/estimate-inputs', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  const db = createRlsClient(readPool, req.auth.companyId);
+  const [vol, ag, pay] = await Promise.all([
+    db.query<{ months: string; total: string }>(
+      `SELECT COUNT(DISTINCT date_trunc('month', COALESCE(submitted_on, issue_date)))::int AS months, COALESCE(SUM(total), 0) AS total
+         FROM invoices
+        WHERE deleted_at IS NULL AND status NOT IN ('draft', 'void')
+          AND COALESCE(submitted_on, issue_date) >= date_trunc('month', CURRENT_DATE) - interval '6 months'
+          AND COALESCE(submitted_on, issue_date) < date_trunc('month', CURRENT_DATE)`),
+    db.query<{ name: string }>(
+      `SELECT c.name FROM invoices i JOIN contacts c ON c.id = i.customer_id
+        WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft', 'void')
+          AND COALESCE(i.submitted_on, i.issue_date) >= CURRENT_DATE - 365
+        GROUP BY c.name ORDER BY SUM(i.total) DESC LIMIT 5`),
+    db.query<{ n: string; days: string | null }>(
+      `WITH paid AS (
+         SELECT MAX(p.paid_on) - i.submitted_on AS days FROM invoices i JOIN invoice_payments p ON p.invoice_id = i.id
+          WHERE i.status = 'paid' AND i.deleted_at IS NULL AND i.submitted_on IS NOT NULL
+          GROUP BY i.id, i.submitted_on HAVING MAX(p.paid_on) >= CURRENT_DATE - 365)
+       SELECT COUNT(*) n, ROUND(AVG(days)) days FROM paid`),
+  ]);
+  const months = Number(vol.rows[0]?.months ?? 0);
+  const paid = Number(pay.rows[0]?.n ?? 0);
+  res.json({ data: {
+    monthly_volume: months > 0 ? Math.round(Number(vol.rows[0]!.total) / months) : null,
+    agencies: ag.rows.map((r) => r.name),
+    typical_days_to_pay: paid >= 3 && pay.rows[0]?.days !== null ? Number(pay.rows[0]!.days) : null,
+  } });
+}));
+
+/** POST /api/factoring/funnel — a step on the way into funding (looked, estimated, booked a call). */
+const funnelSchema = z.object({
+  stage: z.enum(['viewed', 'estimated', 'booked_call']),
+  monthly_volume: z.number().min(0).max(1e9).optional().nullable(),
+  agencies: z.string().trim().max(500).optional().nullable(),
+  days_to_pay: z.number().int().min(0).max(720).optional().nullable(),
+});
+factoringRouter.post('/funnel', requireRole(...FINANCE_ROLES), validate(funnelSchema), asyncHandler(async (req, res) => {
+  const b = req.body as z.infer<typeof funnelSchema>;
+  await createRlsClient(writePool, req.auth.companyId).query(
+    `INSERT INTO funnel_events (source, stage, company_id, monthly_volume, agencies, days_to_pay)
+     VALUES ('app', $1, $2, $3, $4, $5)`,
+    [b.stage, req.auth.companyId, b.monthly_volume ?? null, b.agencies || null, b.days_to_pay ?? null]);
+  res.status(204).end();
+}));
+
 factoringRouter.get('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
   const r = await createRlsClient(readPool, req.auth.companyId).query(`SELECT * FROM ledger_application()`);
   res.json({ data: r.rows[0] ?? null });
 }));
 
 /** POST /api/factoring/application — start one, prefilled from the account (or return the open one). */
-factoringRouter.post('/application', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+const estimateSchema = z.object({
+  monthly_volume: z.number().min(0).max(1e9).optional().nullable(),
+  agencies: z.string().trim().max(500).optional().nullable(),
+  typical_days_to_pay: z.number().int().min(0).max(720).optional().nullable(),
+});
+factoringRouter.post('/application', requireRole(...FINANCE_ROLES), validate(estimateSchema), asyncHandler(async (req, res) => {
+  const est = (req.body ?? {}) as z.infer<typeof estimateSchema>;
   // One Source reaches the applicant at this address, so it has to be real:
   // self-serve accounts confirm their email first.
   const v = await createRlsClient(readPool, req.auth.companyId).query<{ ok: boolean }>(
@@ -462,11 +520,13 @@ factoringRouter.post('/application', requireRole(...FINANCE_ROLES), asyncHandler
     await c.query(
       `INSERT INTO funding_applications
          (id, contact_first_name, contact_last_name, contact_email, contact_phone, legal_name,
-          address_line1, city, state_code, zip, how_heard, source_company_id, source_user_id, created_ip)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Already using One Source Ledger',$11,$12,$13)`,
+          address_line1, city, state_code, zip, how_heard, source_company_id, source_user_id, created_ip,
+          monthly_volume, agencies, typical_days_to_pay)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Already using One Source Ledger',$11,$12,$13,$14,$15,$16)`,
       [id, user.first_name, user.last_name, user.email.toLowerCase(), user.phone ?? company.phone ?? null,
        company.name, company.address_line1, company.city, company.state_code?.trim() || null, company.zip,
-       req.auth.companyId, req.auth.userId, req.ip ?? null]);
+       req.auth.companyId, req.auth.userId, req.ip ?? null,
+       est.monthly_volume ?? null, est.agencies || null, est.typical_days_to_pay ?? null]);
     return { id, status: 'draft', created: true };
   });
 

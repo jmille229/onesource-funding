@@ -10,6 +10,7 @@ import { ApplicationsPanel } from './ApplicationsPanel';
 import { ImportPanel } from './ImportPanel';
 import { ClientsPanel } from './ClientsPanel';
 import { AdvancesTable } from './AdvancesTable';
+import { FunnelPanel } from './FunnelPanel';
 import { FundForm } from './FundForm';
 import { SecondStep, type SessionData } from '../../components/SecondStep';
 import { SystemPanel, EmailOffBanner } from './SystemPanel';
@@ -93,7 +94,7 @@ function AdminLogin() {
 // Requests leads: it is the only tab with work waiting on it, and the queue is
 // where the underwriting engine actually earns its keep.
 // Applications sits next to it: new clients from apply.os-funding.com.
-const TABS = ['Requests', 'Applications', 'Advances', 'Clients', 'Debtors', 'Import', 'Audit', 'System'] as const;
+const TABS = ['Requests', 'Applications', 'Advances', 'Clients', 'Funnel', 'Debtors', 'Import', 'Audit', 'System'] as const;
 
 export function AdminConsolePage() {
   const email = useAdminStore((s) => s.email);
@@ -162,6 +163,7 @@ export function AdminConsolePage() {
           </>
         )}
         {tab === 'Clients' && <ClientsPanel />}
+        {tab === 'Funnel' && <FunnelPanel />}
         {/* Median DSO next to median open age is the slowdown, read directly:
             an agency that normally settles in 32 days holding 130-day-old paper
             is the thing to notice before it turns into a queue of declines. */}
