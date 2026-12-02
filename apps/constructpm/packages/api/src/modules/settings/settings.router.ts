@@ -118,6 +118,33 @@ settingsRouter.patch(
   })
 );
 
+// GET/PATCH /api/settings/email — the signed-in person's own email choices.
+settingsRouter.get(
+  '/email',
+  asyncHandler(async (req, res) => {
+    const db = createRlsClient(readPool, req.auth.companyId);
+    const r = await db.query(`SELECT summary_emails, funding_emails FROM users WHERE id = $1`, [req.auth.userId]);
+    res.json({ data: r.rows[0] });
+  })
+);
+const emailPrefsSchema = z.object({
+  summary_emails: z.enum(['monthly', 'weekly', 'off']).optional(),
+  funding_emails: z.boolean().optional(),
+}).strict();
+settingsRouter.patch(
+  '/email',
+  validate(emailPrefsSchema),
+  asyncHandler(async (req, res) => {
+    const b = req.body as z.infer<typeof emailPrefsSchema>;
+    const db = createRlsClient(writePool, req.auth.companyId);
+    const r = await db.query(
+      `UPDATE users SET summary_emails = COALESCE($2, summary_emails), funding_emails = COALESCE($3, funding_emails)
+        WHERE id = $1 RETURNING summary_emails, funding_emails`,
+      [req.auth.userId, b.summary_emails ?? null, b.funding_emails ?? null]);
+    res.json({ data: r.rows[0] });
+  })
+);
+
 // GET /api/settings/setup-status — what the dashboard's getting-started list checks off.
 settingsRouter.get(
   '/setup-status',

@@ -23,6 +23,8 @@ import { authRouter }          from './modules/auth/auth.router.js';
 import { securityRouter }      from './modules/auth/security.router.js';
 import { telemetryRouter }     from './modules/telemetry/telemetry.router.js';
 import { applyRouter }         from './modules/apply/apply.router.js';
+import { emailRouter }         from './modules/email/email.router.js';
+import { startClientEmails }   from './lib/client-emails.js';
 import { jobsRouter }          from './modules/jobs/jobs.router.js';
 import { tasksRouter }         from './modules/tasks/tasks.router.js';
 import { budgetRouter }        from './modules/budget/budget.router.js';
@@ -102,6 +104,8 @@ app.use('/api/auth', securityRouter);
 app.use('/api/telemetry', telemetryRouter);
 // Funding applications: no account. Scoped by resume token, not by tenant.
 app.use('/api/apply', applyRouter);
+// Unsubscribe links in client emails: signed, no sign-in.
+app.use('/api/email', emailRouter);
 
 // ─── Operator console ─────────────────────────────────────────────────────────
 // Mounted before the tenant guard: operator tokens carry a different audience
@@ -151,6 +155,9 @@ async function start() {
     console.log(`   DB  →  ${env.DATABASE_URL.replace(/:[^:@]*@/, ':***@')}`);
     console.log(`   ENV →  ${env.NODE_ENV}\n`);
   });
+
+  // Funding updates and summaries to clients, on a timer.
+  startClientEmails();
 
   // Graceful shutdown
   const shutdown = async (signal: string) => {
