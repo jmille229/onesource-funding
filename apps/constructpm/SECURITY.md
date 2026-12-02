@@ -74,6 +74,10 @@ CI back to it.
 - `.env.production` and `secrets/` are gitignored and exist only on the server.
 - Rotate the database application credential by changing
   `CONSTRUCTPM_APP_PASSWORD` and redeploying — the migrate step applies it.
+- `JWT_SECRET` also keys the derivation of each refresh token's successor
+  (`modules/auth/session.ts`), so it must stay secret even where access tokens
+  are signed RS256. Changing it only costs the 60-second grace window for
+  tokens rotated in the minute before.
 
 ## Review — September 2026
 
@@ -168,6 +172,15 @@ A production-readiness pass before real client data. Changes:
   (INCIDENT_RESPONSE.md).
 - **Two-step sign-in has no SMS or email fallback,** deliberately: both are
   weaker than an authenticator app. Recovery codes are the fallback.
+- **A just-rotated refresh token is forgiven for 60 seconds** (V025). A reload
+  while the page's refresh is in flight, or two tabs restoring at once, used to
+  present a token the server had just rotated, and that signed the user out as
+  if the token had been stolen. Inside the minute, the old token gets the
+  session's current token back, with nothing new minted. After it, reuse
+  revokes the whole session as before. The cost: someone holding a stolen
+  token can use it for up to a minute after its owner did, and the session is
+  revoked the next time the two diverge. The minute is not extended by use,
+  and never reopens a session that was signed out, reset or deactivated.
 - **The scripts in `infra/` that touch outside services** (rclone, the ClamAV
   image, `harden.sh`, `migrate-files.sh`) were checked for syntax and run
   locally where possible, not against the production server. Run each once

@@ -1,14 +1,14 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import argon2 from 'argon2';
-import { randomUUID, createHash } from 'crypto';
+import { createHash } from 'crypto';
 import { readPool, writePool, withTransaction, createRlsClient } from '../../lib/db.js';
 import {
   asyncHandler, authRateLimit, refreshRateLimit, authenticate, validate, logger,
 } from '../../middleware/index.js';
 import type { UserRole } from '@constructpm/shared';
 import { sendVerificationEmail } from './security.router.js';
-import { COOKIE_OPTS, completeSignIn, issueSession } from './session.js';
+import { COOKIE_OPTS, completeSignIn, issueSession, refreshSession } from './session.js';
 import { signAccessToken } from '../../lib/jwt.js';
 
 export const authRouter = Router();
@@ -113,7 +113,7 @@ authRouter.post(
 );
 
 // POST /api/auth/refresh
-// Rate limited per IP: each call is a database read and up to two writes, and
+// Rate limited per IP: each call is a database function that may write, and
 // nothing else on this route needs a credential to reach the database. Looser
 // than login (see refreshRateLimit) because the SPA refreshes on every load.
 authRouter.post(
@@ -126,52 +126,26 @@ authRouter.post(
       return;
     }
 
-    const hash = createHash('sha256').update(raw).digest('hex');
-    // Cross-tenant lookup via SECURITY DEFINER (no tenant context on refresh).
-    const tokenRes = await readPool.query(`SELECT * FROM auth_find_refresh_token($1)`, [hash]);
-    const token = tokenRes.rows[0] as Record<string, unknown> | undefined;
-
-    if (
-      !token ||
-      token['is_revoked'] ||
-      token['replaced_by'] ||
-      new Date(String(token['absolute_expiry'])) < new Date()
-    ) {
-      // Token reuse detected — revoke entire family (refresh token rotation)
-      if (token?.['family_id']) {
-        await withTransaction(String(token['company_id']), async (client) => {
-          await client.query(
-            `UPDATE refresh_tokens SET is_revoked = true WHERE family_id = $1`,
-            [token['family_id']]
-          );
-        });
+    // Rotation, reuse detection (which revokes the whole session) and the
+    // one-minute grace for a just-rotated token are decided together, in the
+    // database (V025, see refreshSession).
+    const session = await refreshSession(raw);
+    if (!session.ok) {
+      if (session.reused) {
+        logger.warn({ user_id: session.userId }, 'Rotated refresh token presented after the grace window; session revoked');
       }
       res.clearCookie('refresh_token', { path: '/api/auth' });
       res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired session' });
       return;
     }
+    if (session.grace) {
+      logger.info({ user_id: session.userId }, 'Just-rotated refresh token presented again; current token re-sent');
+    }
 
     const newAccess = signAccessToken({
-      userId: String(token['user_id']),
-      companyId: String(token['company_id']),
-      role: token['role'] as never,
+      userId: session.userId, companyId: session.companyId, role: session.role,
     });
-
-    const newRaw = randomUUID() + randomUUID();
-    const newHash = createHash('sha256').update(newRaw).digest('hex');
-    await withTransaction(String(token['company_id']), async (client) => {
-      const newTok = await client.query<{ id: string }>(
-        `INSERT INTO refresh_tokens (company_id, user_id, token_hash, family_id, absolute_expiry)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [token['company_id'], token['user_id'], newHash, token['family_id'], token['absolute_expiry']]
-      );
-      await client.query(`UPDATE refresh_tokens SET replaced_by = $1 WHERE id = $2`, [
-        newTok.rows[0]!.id,
-        token['id'],
-      ]);
-    });
-
-    res.cookie('refresh_token', newRaw, COOKIE_OPTS);
+    res.cookie('refresh_token', session.refreshToken, COOKIE_OPTS);
     res.json({ data: { access_token: newAccess, token_type: 'Bearer', expires_in: 900 } });
   })
 );

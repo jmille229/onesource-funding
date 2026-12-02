@@ -97,10 +97,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   loadUser: () => {
-    // One restore at a time. Refresh tokens rotate, and presenting the same
-    // one twice is treated as theft and revokes the session — which is what
-    // happened on every reload in development, where React runs this effect
-    // twice, and could happen anywhere two callers raced.
+    // One restore at a time. Refresh tokens rotate, and presenting an old one
+    // is treated as theft and revokes the session. The server forgives it for
+    // a minute after the rotation (V025: a reload mid-refresh, tabs racing),
+    // but React runs this effect twice in development, and there is no reason
+    // to lean on that.
     if (_loading) return _loading;
     _loading = (async () => {
       // On page load: silently refresh access token using httpOnly cookie,
