@@ -26,6 +26,7 @@ import { FactoringPage } from './pages/factoring/FactoringPage';
 import { FundingApplicationPage } from './pages/factoring/FundingApplicationPage';
 import { AdminConsolePage } from './pages/admin/AdminConsolePage';
 import { ApplyPage } from './pages/apply/ApplyPage';
+import { LandingPage } from './pages/LandingPage';
 import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 
 // apply.os-funding.com serves the same bundle, but only the funding
@@ -33,9 +34,11 @@ import { AcceptInvitePage } from './pages/auth/AcceptInvitePage';
 const isApplyHost = window.location.hostname.startsWith('apply.');
 
 
-/** Everyone starts on the dashboard. */
-function HomeRedirect() {
-  return <Navigate to="/dashboard" replace />;
+/** The front door: the landing page for visitors, the dashboard for anyone signed in. */
+function Home() {
+  const { user, loading } = useAuthStore();
+  if (loading) return <div className="min-h-screen bg-white" aria-busy="true" />;
+  return user ? <Navigate to="/dashboard" replace /> : <LandingPage />;
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -86,15 +89,15 @@ function SoftwareApp() {
               fallback before the apply subdomain is set up. */}
           <Route path="/apply" element={<ApplyPage />} />
           <Route path="/admin" element={<AdminConsolePage />} />
+          {/* Signed out: the Ledger's own front door. Signed in: the dashboard. */}
+          <Route path="/" element={<Home />} />
           <Route
-            path="/"
             element={
               <RequireAuth>
                 <AppLayout />
               </RequireAuth>
             }
           >
-            <Route index element={<HomeRedirect />} />
             <Route path="dashboard" element={<DashboardPage />} />
             <Route path="jobs" element={<JobsPage />} />
             <Route path="jobs/new" element={<JobNewPage />} />

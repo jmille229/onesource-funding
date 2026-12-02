@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import ContentPage, { H2, P, TextLink } from "@/components/ContentPage";
 import { CONTACT } from "@/lib/contact";
-import { APPLY_URL } from "@/lib/links";
+import { APP_URL, APPLY_URL } from "@/lib/links";
 
 /**
  * /faq — the homepage "Funding FAQ" card's Read More, and the Resources → FAQs
@@ -220,12 +220,12 @@ const SECTIONS: Array<{ title: string; items: QA[] }> = [
         ),
       },
       {
-        q: "Is your project management software really free?",
+        q: "Is One Source Ledger really free?",
         a: (
           <>
-            Yes. Any government contractor can use it to manage jobs, budgets, invoices
-            and subcontractors, with no obligation to ever fund an invoice with us.{" "}
-            <TextLink to="/software">Learn more about the software</TextLink>.
+            Yes. Any government contractor can use One Source Ledger to track every invoice
+            from submission to payment, with no obligation to ever fund an invoice with us.{" "}
+            <TextLink to={APP_URL}>See One Source Ledger</TextLink>.
           </>
         ),
       },

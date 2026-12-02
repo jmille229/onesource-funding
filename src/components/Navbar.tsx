@@ -50,15 +50,6 @@ const Navbar = () => {
 
         {/* Desktop Nav */}
         <div className="hidden lg:flex items-center gap-1">
-          {/* The software front door. A real destination among the placeholder
-              dropdowns — this is the second entry point for contractors who want
-              the free project/invoice app rather than funding. */}
-          <Link
-            to="/software"
-            className="px-4 py-2 text-sm font-medium text-foreground hover:text-accent transition-colors rounded-md"
-          >
-            Software
-          </Link>
           {navItems.map((item) => (
             <div
               key={item.label}
@@ -126,13 +117,6 @@ const Navbar = () => {
       {mobileOpen && (
         <div className="lg:hidden bg-card border-t border-border animate-fade-in">
           <div className="px-4 py-4 space-y-2">
-            <Link
-              to="/software"
-              onClick={() => setMobileOpen(false)}
-              className="block px-3 py-2.5 text-sm font-medium text-foreground hover:text-accent rounded-md"
-            >
-              Software
-            </Link>
             <Link
               to="/how-it-works"
               onClick={() => setMobileOpen(false)}

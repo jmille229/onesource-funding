@@ -30,7 +30,14 @@
 	}
 }
 
-{$DOMAIN} {
+# The software (One Source Ledger). LEGACY_DOMAIN, when set, is a former
+# address (app.os-funding.com) that now forwards here permanently, path and
+# all, so old links, bookmarks and emailed invites keep working. Unset, only
+# DOMAIN is served.
+{$DOMAIN} {$LEGACY_DOMAIN} {
+	@former_address not host {$DOMAIN}
+	redir @former_address https://{$DOMAIN}{uri} permanent
+
 	# Compress API JSON and anything nginx did not already compress. List
 	# responses are the bulk of the bytes and compress 5–10x.
 	encode zstd gzip

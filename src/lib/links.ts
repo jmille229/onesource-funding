@@ -5,9 +5,12 @@
  * env var; the defaults are production.
  */
 
-/** The client portal (invoice tracking and funding): sign in, register. */
+/**
+ * One Source Ledger — the free invoice tracker, with its own front door, and
+ * where funding clients sign in. (app.os-funding.com forwards here.)
+ */
 export const APP_URL =
-  (import.meta.env.VITE_APP_URL as string | undefined) ?? "https://app.os-funding.com";
+  (import.meta.env.VITE_APP_URL as string | undefined) ?? "https://ledger.os-funding.com";
 
 /** The online funding application: no account needed to start. */
 export const APPLY_URL =
