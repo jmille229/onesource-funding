@@ -241,8 +241,12 @@ async function summaryData(c: pg.PoolClient, company: string, p: Period, today: 
   };
 }
 
-export async function sendSummaries(now: Date, send: Send, contact: Contact | null): Promise<number> {
-  const periods = { monthly: duePeriod(now, 'monthly'), weekly: duePeriod(now, 'weekly') };
+export async function sendSummaries(now: Date, send: Send, contact: Contact | null,
+                                    opts: { notBefore?: string } = {}): Promise<number> {
+  // No summaries for periods that ended before the feature went live: nobody
+  // should get one the day it's deployed. (notBefore is that date.)
+  const live = (p: Period | null) => (p && (!opts.notBefore || p.end > opts.notBefore) ? p : null);
+  const periods = { monthly: live(duePeriod(now, 'monthly')), weekly: live(duePeriod(now, 'weekly')) };
   if (!periods.monthly && !periods.weekly) return 0;
   const today = businessToday(now);
   const companies = await writePool.query<{ company_id: string }>('SELECT company_id FROM email_summary_companies()');
@@ -299,8 +303,10 @@ export async function runClientEmails(now = new Date(), send: Send = sendEmail):
     if (!got.rows[0]?.ok) return null;
     try {
       const contact = await platformContact();
+      const started = await writePool.query<{ d: string }>(
+        `SELECT (started_at AT TIME ZONE $1)::date::text AS d FROM email_outbox_state`, [env.BUSINESS_TZ]);
       const funding = await sendFundingUpdates(now, send, contact);
-      const summaries = await sendSummaries(now, send, contact);
+      const summaries = await sendSummaries(now, send, contact, { notBefore: started.rows[0]?.d });
       if (funding || summaries) logger.info({ funding, summaries }, 'client emails sent');
       return { funding, summaries };
     } finally {

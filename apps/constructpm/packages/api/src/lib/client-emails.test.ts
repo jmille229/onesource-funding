@@ -136,6 +136,14 @@ describe.runIf(Boolean(APP_URL && OWNER_URL))('client emails (V025)', () => {
     expect(none.sent).toHaveLength(0);
   });
 
+  it('no summary for a period that ended before the feature went live', async () => {
+    const box = mailbox();
+    await mod.sendSummaries(new Date('2027-01-01T15:00:00Z'), box.send, null, { notBefore: '2027-01-01' });
+    expect(box.sent.filter((x) => x.to.endsWith('@v025.test'))).toHaveLength(0);
+    await mod.sendSummaries(new Date('2027-01-01T15:00:00Z'), box.send, null, { notBefore: '2026-12-15' });
+    expect(box.sent.filter((x) => x.to === MAIL.owner).map((x) => x.subject)).toEqual([expect.stringMatching(/^December at Mailtest Builders/)]);
+  });
+
   it('nothing outside the windows (Thursday the 10th, Friday the 4th)', async () => {
     const box = mailbox();
     await mod.sendSummaries(new Date('2026-12-10T15:00:00Z'), box.send, null);
