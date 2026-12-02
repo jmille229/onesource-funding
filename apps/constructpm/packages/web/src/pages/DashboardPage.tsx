@@ -3,13 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, Banknote, Undo2, FileEdit, Hourglass, CalendarX, CheckCircle2,
-  AlertTriangle, FileText,
+  AlertTriangle, FileText, X,
 } from 'lucide-react';
 import { api, formatCurrency, formatDate } from '../lib/api';
 import { useAuthStore } from '../stores/auth.store';
 import type { Job } from '@constructpm/shared';
 import { invoiceStatusBadge, invoiceStatusLabel, fundedBadge, useInvoiceSummary, type InvoiceSummary } from '../lib/invoices';
-import { useFundingAccount, advanceRange } from '../lib/funding';
+import { useFundingAccount, advanceRange, dismiss, dismissedRecently } from '../lib/funding';
 import { useWorkspace } from '../components/layout/AppLayout';
 import { InvoiceDrawer } from '../components/invoices/InvoiceDrawer';
 import { leftToBill, billedPct } from '../lib/jobs';
@@ -33,6 +33,8 @@ export function DashboardPage() {
   const funding = useFundingAccount();
   const hasJobs = useWorkspace()?.hasJobs ?? false;
   const [openId, setOpenId] = useState<string | null>(null);
+  // One funding prompt per screen, and it can be put away (the same as Invoices).
+  const [bannerHidden, setBannerHidden] = useState(() => dismissedRecently('get-paid-banner', 14));
 
   const { data: company } = useQuery({
     queryKey: ['company-settings', user?.company_id],
@@ -80,15 +82,20 @@ export function DashboardPage() {
       </div>
 
       {/* The way in, for a company that doesn't factor yet. */}
-      {funding.isProspect && n('approved_unfunded_amount') > 0 && (
+      {funding.isProspect && n('approved_unfunded_amount') > 0 && !bannerHidden && (
+        <div className="relative">
+        <button className="absolute top-2 right-2 z-10 p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white/70"
+                aria-label="Hide for now" onClick={() => { dismiss('get-paid-banner'); setBannerHidden(true); }}>
+          <X className="w-4 h-4" />
+        </button>
         <Link to="/funding"
-              className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white p-4 sm:p-5 hover:border-emerald-300">
+              className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white p-4 sm:p-5 sm:pr-12 hover:border-emerald-300">
           <div className="w-10 h-10 rounded-lg bg-emerald-600 flex items-center justify-center flex-shrink-0">
             <Banknote className="w-5 h-5 text-white" />
           </div>
           <div className="flex-1">
             <p className="font-semibold text-slate-900">
-              {formatCurrency(n('approved_unfunded_amount'))} approved by agencies and not yet paid
+              {formatCurrency(n('approved_unfunded_amount'), { whole: true })} approved by agencies and not yet paid
             </p>
             <p className="text-sm text-slate-600">
               One Source can advance {advanceRange(n('approved_unfunded_amount'))} of it — often the same day.
@@ -98,14 +105,15 @@ export function DashboardPage() {
             Get paid early <ArrowRight className="w-4 h-4" />
           </span>
         </Link>
+        </div>
       )}
 
       {/* Invoices */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat label="Outstanding" value={formatCurrency(n('outstanding_amount'))} sub={`${n('outstanding_count')} invoice${n('outstanding_count') === 1 ? '' : 's'} with agencies`} to="/invoices" />
-        <Stat label="Waiting on approval" value={formatCurrency(n('awaiting_amount'))} sub={`${n('awaiting_count')} submitted`} to="/invoices?status=sent" />
-        <Stat label="Approved, awaiting payment" value={formatCurrency(n('payable_amount'))} sub={`${n('payable_count')} approved`} to="/invoices?status=approved" />
-        <Stat label="Billed this month" value={formatCurrency(n('billed_this_month'))}
+        <Stat label="Outstanding" value={formatCurrency(n('outstanding_amount'), { whole: true })} sub={`${n('outstanding_count')} invoice${n('outstanding_count') === 1 ? '' : 's'} with agencies`} to="/invoices" />
+        <Stat label="Waiting on approval" value={formatCurrency(n('awaiting_amount'), { whole: true })} sub={`${n('awaiting_count')} submitted`} to="/invoices?status=sent" />
+        <Stat label="Approved, awaiting payment" value={formatCurrency(n('payable_amount'), { whole: true })} sub={`${n('payable_count')} approved`} to="/invoices?status=approved" />
+        <Stat label="Billed this month" value={formatCurrency(n('billed_this_month'), { whole: true })}
               sub={new Date().toLocaleDateString('en-US', { month: 'long' })} />
       </div>
 
@@ -116,13 +124,13 @@ export function DashboardPage() {
             <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <Banknote className="w-4 h-4 text-brand-600" /> Funding
             </h2>
-            <span className="text-sm text-brand-600">Open Funding →</span>
+            <span className="text-sm text-link">Open Funding →</span>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Figure label="Available to fund" value={funding.summary['funding_available'] as number | null | undefined} tone="green" />
             <Figure label="Out with agencies" value={funding.summary['advanced_outstanding'] as string}
                     sub={`${Number(funding.summary['outstanding_count'] ?? 0)} advance${Number(funding.summary['outstanding_count'] ?? 0) === 1 ? '' : 's'}`} />
-            <Figure label="Net expected back" value={funding.summary['net_expected'] as string} />
+            <Figure label="Still to come to you" value={funding.summary['net_expected'] as string} />
             <div>
               <p className="text-xs text-slate-500">Nearing recourse</p>
               <p className={`text-lg font-bold tabular-nums ${nearingRecourse ? 'text-orange-600' : 'text-slate-900'}`}>{nearingRecourse}</p>
@@ -162,7 +170,7 @@ export function DashboardPage() {
         <div className="card">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <h3>Recent invoices</h3>
-            <Link to="/invoices" className="text-sm text-brand-600 hover:text-brand-700 flex items-center gap-1">
+            <Link to="/invoices" className="text-sm text-link hover:text-link-hover flex items-center gap-1">
               View all <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -219,7 +227,7 @@ function Figure({ label, value, sub, tone }: { label: string; value: number | st
     <div>
       <p className="text-xs text-slate-500">{label}</p>
       <p className={`text-lg font-bold tabular-nums ${tone === 'green' ? 'text-green-700' : 'text-slate-900'}`}>
-        {value === null || value === undefined ? '—' : formatCurrency(value)}
+        {value === null || value === undefined ? '—' : formatCurrency(value, { whole: true })}
       </p>
       {sub && <p className="text-xs text-slate-400">{sub}</p>}
     </div>
@@ -251,7 +259,7 @@ function JobsCard() {
             {formatCurrency(billed)} billed{anyContract ? ` · ${formatCurrency(left)} left to bill` : ''}
           </p>
         </div>
-        <Link to="/jobs" className="text-sm text-brand-600 hover:text-brand-700 flex items-center gap-1 flex-shrink-0">
+        <Link to="/jobs" className="text-sm text-link hover:text-link-hover flex items-center gap-1 flex-shrink-0">
           All jobs <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>

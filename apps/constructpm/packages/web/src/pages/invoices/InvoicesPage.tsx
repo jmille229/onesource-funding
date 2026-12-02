@@ -216,7 +216,7 @@ export function InvoicesPage() {
             <p className="text-xs text-slate-500">
               {funding.isActive ? (
                 eligibleCount > 0
-                  ? <button className="text-brand-600 hover:underline" onClick={() => setView('eligible')}>
+                  ? <button className="text-link hover:underline" onClick={() => setView('eligible')}>
                       {eligibleCount} eligible for funding
                     </button>
                   : 'None waiting to be funded'
@@ -231,7 +231,7 @@ export function InvoicesPage() {
               </p>
               <p className="text-xs text-slate-500">
                 {summary.funded_open_count} invoice{summary.funded_open_count === 1 ? '' : 's'} ·{' '}
-                <Link to="/funding" className="text-brand-600 hover:underline">Funding overview</Link>
+                <Link to="/funding" className="text-link hover:underline">Funding overview</Link>
               </p>
             </div>
           )}
@@ -309,11 +309,10 @@ export function InvoicesPage() {
                 const request = !inv.funded_id ? fundingByInvoice[inv.id] : undefined;
                 const funded = funding.isClient ? fundedBadge(inv.funded_status) : null;
                 const note = stageNote(inv);
-                const prospectCanAsk = funding.isProspect && inv.status === 'approved' && Number(inv.balance_due) > 0;
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50">
                     <td className="table-cell">
-                      <button className="font-mono text-sm font-medium text-brand-600 hover:underline text-left"
+                      <button className="font-mono text-sm font-medium text-link hover:underline text-left"
                               onClick={() => setOpenId(inv.id)}>
                         {inv.invoice_number}
                       </button>
@@ -365,12 +364,6 @@ export function InvoicesPage() {
                         {funding.isActive && canRequestFunding(inv) && (
                           <button className="btn-primary btn-sm" onClick={() => setFundingFor(inv)}>
                             <Banknote className="w-3.5 h-3.5" /> Request funding
-                          </button>
-                        )}
-                        {prospectCanAsk && (
-                          <button className="btn btn-sm bg-emerald-600 text-white hover:bg-emerald-700"
-                                  onClick={() => setFundingFor(inv)}>
-                            <Banknote className="w-3.5 h-3.5" /> Get paid now
                           </button>
                         )}
                       </div>

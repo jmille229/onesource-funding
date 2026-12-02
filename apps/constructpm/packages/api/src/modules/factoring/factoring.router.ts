@@ -53,7 +53,10 @@ const INVOICE_SELECT = `
               ELSE (fi.advanced_on + fi.recourse_days) - CURRENT_DATE
          END AS days_to_recourse,
          COALESCE(factoring_accrued_fee(fi.id), 0) AS accrued_fee,
-         factoring_net_reserve(fi.id) AS net_expected
+         factoring_net_reserve(fi.id) AS net_expected,
+         -- Paid out to the client when it settled (the reserve release).
+         (SELECT SUM(fe.amount) FROM factoring_events fe
+           WHERE fe.factored_invoice_id = fi.id AND fe.event_type = 'reserve_release') AS reserve_released
     FROM factored_invoices fi
     LEFT JOIN jobs j ON j.id = fi.job_id
 `;

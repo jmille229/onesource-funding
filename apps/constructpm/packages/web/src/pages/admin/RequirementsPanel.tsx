@@ -209,7 +209,7 @@ function TemplateControl({ req, onChanged }: { req: Req; onChanged: () => void }
       {req.has_template ? (
         <>
           <span className="text-slate-600">Blank form: <span className="font-medium">{req.template_name}</span></span>
-          <button className="text-brand-700 hover:underline text-xs" disabled={busy} onClick={() => ref.current?.click()}>Replace</button>
+          <button className="text-link hover:underline text-xs" disabled={busy} onClick={() => ref.current?.click()}>Replace</button>
           <button className="text-slate-500 hover:text-red-600 text-xs inline-flex items-center gap-0.5" onClick={() => void remove()}>
             <Trash2 className="w-3 h-3" /> Remove
           </button>

@@ -51,7 +51,7 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-900 px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center bg-os-navy-dark px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-8">
           <LedgerMark tone="dark" size="lg" />
@@ -126,7 +126,7 @@ export function RegisterPage() {
 
           <p className="text-sm text-slate-500 mt-6 text-center">
             Already have an account?{' '}
-            <Link to="/login" className="text-brand-600 font-medium hover:underline">
+            <Link to="/login" className="text-link font-medium hover:underline">
               Sign in
             </Link>
           </p>

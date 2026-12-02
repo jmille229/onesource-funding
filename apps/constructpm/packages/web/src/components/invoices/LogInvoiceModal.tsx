@@ -49,6 +49,8 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
   const [file, setFile] = useState<File | null>(null);
   // "+ New job" from the job picker: a name (and, optionally, the contract value).
   const [newJob, setNewJob] = useState<{ name: string; contract: string } | null>(null);
+  // "More details" starts closed; it opens by itself when something in it needs attention.
+  const [more, setMore] = useState(false);
   const [creatingJob, setCreatingJob] = useState(false);
 
   const { data: jobs = [] } = useQuery<JobOption[]>({
@@ -161,6 +163,17 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
 
   const fundAmount = itemize ? itemsTotal : parseFloat(form.amount) || 0;
 
+  // Required, and shown up front, only when logging it to fund it: then it has
+  // to be the real number. Otherwise it's optional, under More details.
+  const invoiceNumber = (
+    <div>
+      <label className="label" htmlFor="li-num">Your invoice number{funding_now(form, canFund) ? ' *' : ''}</label>
+      <input id="li-num" className="input" value={form.invoice_number} maxLength={50}
+             onChange={(e) => set('invoice_number', e.target.value)} required={funding_now(form, canFund)}
+             placeholder={funding_now(form, canFund) ? 'As it appears on the invoice' : 'Leave blank to assign one'} />
+    </div>
+  );
+
   return (
     <div className="fixed inset-0 bg-slate-900/60 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4"
          onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -181,15 +194,17 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
         </div>
 
         <form onSubmit={save} className="p-5 space-y-5">
+          {/* The essentials first: who, how much, which job, and where it is with the agency. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <ContactPicker id="li-agency" label="Agency (bill to) *" required
                            value={form.customer_id} onChange={(id) => set('customer_id', id)} />
-            <div>
-              <label className="label" htmlFor="li-contract">Contract or PO #</label>
-              <input id="li-contract" className="input" value={form.contract_reference} maxLength={100}
-                     onChange={(e) => set('contract_reference', e.target.value)}
-                     placeholder="Optional" />
-            </div>
+            {!itemize ? (
+              <div>
+                <label className="label" htmlFor="li-amt">Invoice amount *</label>
+                <input id="li-amt" className="input" type="number" min="0.01" step="0.01" value={form.amount}
+                       onChange={(e) => set('amount', e.target.value)} placeholder="0.00" />
+              </div>
+            ) : <div />}
             <div className={newJob ? 'sm:col-span-2' : undefined}>
               <label className="label" htmlFor="li-job">Job <span className="font-normal text-slate-400">(optional)</span></label>
               <select id="li-job" className="input" value={newJob ? '__new' : form.job_id} onChange={(e) => pickJob(e.target.value)}>
@@ -219,19 +234,7 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
                 </div>
               )}
             </div>
-            <div>
-              <label className="label" htmlFor="li-num">Your invoice number{funding_now(form, canFund) ? ' *' : ''}</label>
-              <input id="li-num" className="input" value={form.invoice_number} maxLength={50}
-                     onChange={(e) => set('invoice_number', e.target.value)} required={funding_now(form, canFund)}
-                     placeholder={funding_now(form, canFund) ? 'As it appears on the invoice' : 'Leave blank to assign one'} />
-            </div>
-            {!itemize && (
-              <div>
-                <label className="label" htmlFor="li-amt">Invoice amount *</label>
-                <input id="li-amt" className="input" type="number" min="0.01" step="0.01" value={form.amount}
-                       onChange={(e) => set('amount', e.target.value)} placeholder="0.00" />
-              </div>
-            )}
+            {funding_now(form, canFund) && invoiceNumber}
           </div>
 
           <fieldset className="space-y-3">
@@ -249,7 +252,7 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
               ))}
             </div>
             {form.stage !== 'draft' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {form.stage === 'sent' ? (
                   <div>
                     <label className="label" htmlFor="li-subdate">Date submitted</label>
@@ -263,19 +266,6 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
                            onChange={(e) => set('approved_on', e.target.value)} required />
                   </div>
                 )}
-                <div>
-                  <label className="label" htmlFor="li-method">How submitted</label>
-                  <select id="li-method" className="input" value={form.submission_method}
-                          onChange={(e) => set('submission_method', e.target.value)}>
-                    <option value="">—</option>
-                    {SUBMISSION_METHODS.map((m) => <option key={m} value={m}>{SUBMISSION_METHOD_LABELS[m]}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="li-ref">Agency ref / PO</label>
-                  <input id="li-ref" className="input" value={form.agency_reference} maxLength={100}
-                         onChange={(e) => set('agency_reference', e.target.value)} />
-                </div>
               </div>
             )}
             {form.stage === 'approved' && canFund && (
@@ -297,61 +287,94 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
             )}
           </fieldset>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="label" htmlFor="li-due">Payment due (optional)</label>
-              <input id="li-due" type="date" className="input" value={form.due_date}
-                     onChange={(e) => set('due_date', e.target.value)} />
-              <p className="text-xs text-slate-500 mt-1">Defaults to 30 days after submission.</p>
-            </div>
-            <div>
-              <span className="label">Copy of the invoice (optional)</span>
-              <input ref={fileRef} type="file" className="hidden"
-                     accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
-                     onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              <button type="button" className="btn-secondary w-full" onClick={() => fileRef.current?.click()}>
-                {file ? `Change file (${file.name})` : 'Attach the invoice as submitted'}
-              </button>
-            </div>
-          </div>
-
-          {(form.job_id || itemize) && <div>
-            <button type="button" className="text-sm font-medium text-brand-600 hover:underline inline-flex items-center gap-1"
-                    onClick={() => setItemize((v) => !v)} aria-expanded={itemize}>
-              {itemize ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-              Add line items for job costing (optional)
+          {/* Everything else is optional, one click away. */}
+          <div className="border-t border-slate-100 pt-4">
+            <button type="button" className="text-sm font-medium text-slate-700 hover:text-slate-900 inline-flex items-center gap-1"
+                    onClick={() => setMore((v) => !v)} aria-expanded={more || itemize} aria-controls="li-more">
+              {more || itemize ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              More details <span className="font-normal text-slate-500">— invoice #, contract or PO, due date, a copy, notes</span>
             </button>
-            {itemize && (
-              <div className="mt-3 space-y-2">
-                {items.map((item, i) => (
-                  <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                    <input className="input col-span-12 sm:col-span-6 text-sm" value={item.description} placeholder="Description"
-                           onChange={(e) => updateItem(i, 'description', e.target.value)} aria-label="Description" />
-                    <input className="input col-span-4 sm:col-span-2 text-sm text-right" type="number" min="0" step="0.01"
-                           value={item.quantity} onChange={(e) => updateItem(i, 'quantity', e.target.value)} aria-label="Quantity" />
-                    <input className="input col-span-6 sm:col-span-3 text-sm text-right" type="number" min="0" step="0.01"
-                           value={item.unit_price} placeholder="Unit $" onChange={(e) => updateItem(i, 'unit_price', e.target.value)}
-                           aria-label="Unit price" />
-                    <button type="button" className="col-span-2 sm:col-span-1 text-slate-400 hover:text-red-600 text-lg"
-                            onClick={() => setItems((l) => l.filter((_, idx) => idx !== i))}
-                            disabled={items.length === 1} aria-label="Remove line">×</button>
+            {/* Stays open while line items stand in for the amount above. */}
+            {(more || itemize) && (
+              <div id="li-more" className="mt-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {!funding_now(form, canFund) && invoiceNumber}
+                  <div>
+                    <label className="label" htmlFor="li-contract">Contract or PO #</label>
+                    <input id="li-contract" className="input" value={form.contract_reference} maxLength={100}
+                           onChange={(e) => set('contract_reference', e.target.value)} placeholder="Optional" />
                   </div>
-                ))}
-                <div className="flex items-center justify-between">
-                  <button type="button" className="btn-ghost btn-sm"
-                          onClick={() => setItems((l) => [...l, { description: '', quantity: '1', unit_price: '' }])}>
-                    <Plus className="w-3 h-3" /> Add line
-                  </button>
-                  <span className="text-sm font-semibold">Total {formatCurrency(itemsTotal)}</span>
+                  {form.stage !== 'draft' && <>
+                    <div>
+                      <label className="label" htmlFor="li-method">How you submitted it</label>
+                      <select id="li-method" className="input" value={form.submission_method}
+                              onChange={(e) => set('submission_method', e.target.value)}>
+                        <option value="">—</option>
+                        {SUBMISSION_METHODS.map((m) => <option key={m} value={m}>{SUBMISSION_METHOD_LABELS[m]}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="li-ref">Agency confirmation #</label>
+                      <input id="li-ref" className="input" value={form.agency_reference} maxLength={100}
+                             onChange={(e) => set('agency_reference', e.target.value)}
+                             placeholder="From the agency’s portal, if it gave one" />
+                    </div>
+                  </>}
+                  <div>
+                    <label className="label" htmlFor="li-due">Payment due</label>
+                    <input id="li-due" type="date" className="input" value={form.due_date}
+                           onChange={(e) => set('due_date', e.target.value)} />
+                    <p className="text-xs text-slate-500 mt-1">Defaults to 30 days after submission.</p>
+                  </div>
+                  <div>
+                    <span className="label">Copy of the invoice</span>
+                    <input ref={fileRef} type="file" className="hidden"
+                           accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
+                           onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                    <button type="button" className="btn-secondary w-full" onClick={() => fileRef.current?.click()}>
+                      {file ? `Change file (${file.name})` : 'Attach the invoice as submitted'}
+                    </button>
+                  </div>
+                </div>
+              {(form.job_id || itemize) && <div>
+                <button type="button" className="text-sm font-medium text-link hover:underline inline-flex items-center gap-1"
+                        onClick={() => setItemize((v) => !v)} aria-expanded={itemize}>
+                  {itemize ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                  Add line items for job costing (optional)
+                </button>
+                {itemize && (
+                  <div className="mt-3 space-y-2">
+                    {items.map((item, i) => (
+                      <div key={i} className="grid grid-cols-12 gap-2 items-center">
+                        <input className="input col-span-12 sm:col-span-6 text-sm" value={item.description} placeholder="Description"
+                               onChange={(e) => updateItem(i, 'description', e.target.value)} aria-label="Description" />
+                        <input className="input col-span-4 sm:col-span-2 text-sm text-right" type="number" min="0" step="0.01"
+                               value={item.quantity} onChange={(e) => updateItem(i, 'quantity', e.target.value)} aria-label="Quantity" />
+                        <input className="input col-span-6 sm:col-span-3 text-sm text-right" type="number" min="0" step="0.01"
+                               value={item.unit_price} placeholder="Unit $" onChange={(e) => updateItem(i, 'unit_price', e.target.value)}
+                               aria-label="Unit price" />
+                        <button type="button" className="col-span-2 sm:col-span-1 text-slate-400 hover:text-red-600 text-lg"
+                                onClick={() => setItems((l) => l.filter((_, idx) => idx !== i))}
+                                disabled={items.length === 1} aria-label="Remove line">×</button>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between">
+                      <button type="button" className="btn-ghost btn-sm"
+                              onClick={() => setItems((l) => [...l, { description: '', quantity: '1', unit_price: '' }])}>
+                        <Plus className="w-3 h-3" /> Add line
+                      </button>
+                      <span className="text-sm font-semibold">Total {formatCurrency(itemsTotal)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>}
+                <div>
+                  <label className="label" htmlFor="li-notes">Notes</label>
+                  <textarea id="li-notes" className="input" rows={2} value={form.notes} maxLength={2000}
+                            onChange={(e) => set('notes', e.target.value)} />
                 </div>
               </div>
             )}
-          </div>}
-
-          <div>
-            <label className="label" htmlFor="li-notes">Notes (optional)</label>
-            <textarea id="li-notes" className="input" rows={2} value={form.notes} maxLength={2000}
-                      onChange={(e) => set('notes', e.target.value)} />
           </div>
 
           <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">

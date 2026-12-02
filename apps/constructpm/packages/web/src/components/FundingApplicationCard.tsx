@@ -55,7 +55,7 @@ export function FundingApplicationCard({ onNavigate }: { onNavigate?: () => void
 
   if (isLoading) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>;
 
-  const phone = <a className="font-medium text-brand-700 hover:underline" href={`tel:${OS_PHONE_TEL}`}>{OS_PHONE}</a>;
+  const phone = <a className="font-medium text-link hover:underline" href={`tel:${OS_PHONE_TEL}`}>{OS_PHONE}</a>;
 
   if (app && (app.status === 'submitted' || app.status === 'in_review')) {
     return (

@@ -90,13 +90,15 @@ api.interceptors.response.use(
 // ─── Utilities ────────────────────────────────────────────────────────────────
 export function formatCurrency(
   n: number | string | null | undefined,
-  opts?: { short?: boolean }
+  /** short: "$82.8K". whole: "$136,950" — for summary figures, where cents are noise. */
+  opts?: { short?: boolean; whole?: boolean }
 ): string {
   const num = typeof n === 'string' ? parseFloat(n) : (n ?? 0);
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
     ...(opts?.short ? { notation: 'compact', maximumFractionDigits: 1 } : {}),
+    ...(opts?.whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
   }).format(num);
 }
 

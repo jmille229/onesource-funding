@@ -4,7 +4,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        brand: { 50:'#eff6ff',100:'#dbeafe',500:'#3b82f6',600:'#2563eb',700:'#1d4ed8',900:'#1e3a8a' },
+        // Primary: One Source navy (buttons, selected states, focus). Links are
+        // One Source blue, so they read as links against navy text. Green is for
+        // money coming in (funding), nothing else.
+        brand: { 50:'#eef3f9',100:'#dce6f2',200:'#b9cde4',300:'#8eabcf',500:'#2f5d8f',600:'#193557',700:'#10243c',900:'#0b1a2c' },
+        link:  { DEFAULT:'#1d63c9', hover:'#174f9f' },
         // One Source Funding (apply.os-funding.com and the funding-only portal),
         // matching the marketing site: navy primary, green accent.
         os: { navy:'#193557', 'navy-dark':'#10243c', green:'#2d9f6a', 'green-dark':'#23825a', mist:'#f3f6f9' },

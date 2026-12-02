@@ -116,7 +116,7 @@ export function ApplicationsPanel() {
             {(data ?? []).map((r) => (
               <tr key={r.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setOpenId(r.id)}>
                 <td className="table-cell">
-                  <button className="font-medium text-left text-brand-700 hover:underline" onClick={() => setOpenId(r.id)}>
+                  <button className="font-medium text-left text-link hover:underline" onClick={() => setOpenId(r.id)}>
                     {r.legal_name}
                   </button>
                   {r.dba && <span className="text-xs text-slate-500 ml-1.5">dba {r.dba}</span>}
@@ -415,14 +415,14 @@ function ItemsPanel({ id, detail, open, onChanged }: { id: string; detail: Detai
                         )}
                       </>
                     ) : i.kind === 'document' ? (
-                      <button className="inline-flex items-center gap-1.5 text-brand-700 hover:underline min-w-0" onClick={() => download(i)}>
+                      <button className="inline-flex items-center gap-1.5 text-link hover:underline min-w-0" onClick={() => download(i)}>
                         <FileText className="w-4 h-4 flex-shrink-0" /><span className="truncate">{i.original_name}</span>
                         <Download className="w-3.5 h-3.5 flex-shrink-0" />
                       </button>
                     ) : (
                       <>
                         <span className="font-mono">{revealed[i.id] ?? i.masked}</span>
-                        <button className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline" onClick={() => void reveal(i)}>
+                        <button className="inline-flex items-center gap-1 text-xs text-link hover:underline" onClick={() => void reveal(i)}>
                           {revealed[i.id] ? <><EyeOff className="w-3.5 h-3.5" /> Hide</> : <><Eye className="w-3.5 h-3.5" /> Show</>}
                         </button>
                       </>

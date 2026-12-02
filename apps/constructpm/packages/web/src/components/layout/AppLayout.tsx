@@ -14,7 +14,7 @@ import { LedgerMark } from '../brand/LedgerMark';
 import { clsx } from 'clsx';
 
 export interface Workspace {
-  /** The company has at least one job: shows Reports (job costing). Jobs itself is always there. */
+  /** The company has at least one job (the dashboard's Open jobs card). Jobs itself is always in the menu. */
   hasJobs: boolean;
 }
 
@@ -25,7 +25,7 @@ export interface Workspace {
  * companies that factor, and jobs for anyone who wants to group invoices by
  * contract. Jobs is always in the menu and never required on an invoice; the
  * deeper project tools (budgets, tasks, subcontracts) live inside a job and
- * Reports appears once a company has a job.
+ * Reports is for everyone.
  */
 export function useWorkspace(): Workspace | null {
   const user = useAuthStore((s) => s.user);
@@ -42,7 +42,7 @@ export function useWorkspace(): Workspace | null {
 }
 
 // Invoices first, then jobs (invoices grouped by contract), funding (the
-// layer on invoices), contacts, and Reports once there are jobs to report on.
+// layer on invoices), contacts, and Reports (receivables, agency payment times).
 const nav: { to: string; icon: typeof FileText; label: string; roles?: string[] }[] = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/invoices',  icon: FileText,        label: 'Invoices' },
@@ -68,16 +68,15 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
   const waiting = funding.isProspect ? (summary?.approved_unfunded_amount ?? 0) : 0;
   // Funding is part of the product only for a company that factors. Everyone
   // else sees the way in instead, and nothing while that's being worked out.
-  // Reports is job costing: it shows once the company has a job.
+  // Reports (receivables aging, how each agency pays) is for everyone.
   const items = nav
-    .filter((n) => n.to !== '/reports' || ws?.hasJobs)
     .filter((n) => n.to !== '/funding' || funding.isClient || funding.isProspect)
     .map((n) => (n.to === '/funding' && !funding.isClient
       ? { ...n, label: 'Get paid early', invite: true } : { ...n, invite: false }));
 
   return (
     <>
-      <div className="flex items-center gap-2.5 px-5 h-16 border-b border-slate-700 flex-shrink-0">
+      <div className="flex items-center gap-2.5 px-5 h-16 border-b border-white/10 flex-shrink-0">
         <LedgerMark tone="dark" />
       </div>
 
@@ -93,9 +92,10 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
               clsx(
                 // min-h-11 keeps every row at a comfortable touch target (~44px).
                 'flex items-center gap-3 px-3 min-h-11 rounded-md text-sm font-medium transition-colors',
-                isActive ? 'bg-brand-600 text-white'
-                  : invite ? 'text-emerald-300 hover:bg-slate-800 hover:text-emerald-200'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                // Selected: a lighter panel and a One Source blue edge, readable on navy.
+                isActive ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#4b8fe2]'
+                  : invite ? 'text-emerald-300 hover:bg-white/5 hover:text-emerald-200'
+                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
               )
             }
           >
@@ -114,11 +114,11 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
       </nav>
 
 
-      <div className="px-3 py-4 border-t border-slate-700 flex-shrink-0">
+      <div className="px-3 py-4 border-t border-white/10 flex-shrink-0">
         <div className="flex items-center gap-3 px-3 py-2 rounded-md">
           <NavLink to="/account" onClick={onNavigate} title="Your account"
-                   className="flex flex-1 min-w-0 items-center gap-3 rounded-md -m-1 p-1 hover:bg-slate-800">
-            <div className="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center text-sm font-semibold flex-shrink-0">
+                   className="flex flex-1 min-w-0 items-center gap-3 rounded-md -m-1 p-1 hover:bg-white/5">
+            <div className="w-8 h-8 rounded-full bg-link flex items-center justify-center text-sm font-semibold flex-shrink-0">
               {user?.first_name?.[0]}{user?.last_name?.[0]}
             </div>
             <div className="flex-1 min-w-0">
@@ -132,7 +132,7 @@ function SidebarContent({ onNavigate, ws }: { onNavigate?: () => void; ws: Works
               to log out at all on a touch device. */}
           <button
             onClick={logout}
-            className="p-2 -mr-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-2 -mr-1 rounded-md text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
             aria-label="Log out"
             title="Log out"
           >
@@ -173,7 +173,7 @@ export function AppLayout() {
     <div className="flex h-[100dvh] bg-slate-50">
       {/* Desktop rail — only from lg up. Below that it ate 240px of a 390px
           screen, which is what made every list page unreadable. */}
-      <aside className="hidden lg:flex w-60 flex-col bg-slate-900 text-white flex-shrink-0">
+      <aside className="hidden lg:flex w-60 flex-col bg-os-navy-dark text-white flex-shrink-0">
         <SidebarContent ws={ws} />
       </aside>
 
@@ -190,12 +190,12 @@ export function AppLayout() {
             role="dialog"
             aria-modal="true"
             aria-label="Main navigation"
-            className="relative flex w-[17rem] max-w-[85%] flex-col bg-slate-900 text-white shadow-xl"
+            className="relative flex w-[17rem] max-w-[85%] flex-col bg-os-navy-dark text-white shadow-xl"
           >
             <button
               ref={closeRef}
               onClick={() => setDrawerOpen(false)}
-              className="absolute top-4 right-3 p-2 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
+              className="absolute top-4 right-3 p-2 rounded-md text-slate-400 hover:text-white hover:bg-white/5"
               aria-label="Close navigation"
             >
               <X className="w-5 h-5" />
@@ -208,10 +208,10 @@ export function AppLayout() {
       {/* min-w-0 lets this column shrink below its content width, which is what
           allows inner tables to scroll instead of forcing the whole page wide. */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden flex items-center gap-3 h-14 px-4 bg-slate-900 text-white flex-shrink-0">
+        <header className="lg:hidden flex items-center gap-3 h-14 px-4 bg-os-navy-dark text-white flex-shrink-0">
           <button
             onClick={() => setDrawerOpen(true)}
-            className="p-2 -ml-2 rounded-md hover:bg-slate-800"
+            className="p-2 -ml-2 rounded-md hover:bg-white/10"
             aria-label="Open navigation"
             aria-expanded={drawerOpen}
           >

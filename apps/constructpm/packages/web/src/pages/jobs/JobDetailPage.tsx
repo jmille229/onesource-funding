@@ -166,7 +166,7 @@ export function JobDetailPage() {
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
           <h2 className="font-semibold text-slate-900 text-sm">Invoices</h2>
           {canEditInvoices(role) && (
-            <button onClick={() => setLogging(true)} className="text-sm text-brand-600 hover:underline">Log invoice</button>
+            <button onClick={() => setLogging(true)} className="text-sm text-link hover:underline">Log invoice</button>
           )}
         </div>
         {invoices.length === 0 ? (
@@ -246,7 +246,7 @@ export function JobDetailPage() {
           <div className="card p-4">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-semibold text-slate-700">Task progress</h3>
-              <Link to={`/jobs/${id}/tasks`} className="text-xs text-brand-600 hover:underline flex items-center gap-1">
+              <Link to={`/jobs/${id}/tasks`} className="text-xs text-link hover:underline flex items-center gap-1">
                 View all <ExternalLink className="w-3 h-3" />
               </Link>
             </div>

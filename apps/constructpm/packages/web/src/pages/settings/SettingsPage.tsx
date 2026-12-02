@@ -173,7 +173,7 @@ function RequireTwoStep({ on }: { on: boolean }) {
           <p className="text-sm text-slate-600 mt-1">
             Everyone at your company signs in with a password and a code from an authenticator app. Anyone without it
             set up is walked through it at their next sign-in. Turn it on for yourself first, in{' '}
-            <Link to="/account" className="text-brand-600 hover:underline">Your account</Link>.
+            <Link to="/account" className="text-link hover:underline">Your account</Link>.
           </p>
         </div>
         <button role="switch" aria-checked={on} aria-label="Require two-step sign-in" disabled={busy} onClick={() => void toggle()}

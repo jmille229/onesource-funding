@@ -53,7 +53,7 @@ function EmailRow() {
       {user.email_verified === false ? (
         <>
           <span className="badge-yellow">Not confirmed</span>
-          <button className="text-brand-600 hover:underline" disabled={busy} onClick={() => void resend()}>Resend the link</button>
+          <button className="text-link hover:underline" disabled={busy} onClick={() => void resend()}>Resend the link</button>
         </>
       ) : <span className="badge-green">Confirmed</span>}
     </div>
@@ -77,7 +77,7 @@ function PasswordRow() {
       <span className="text-slate-800">Password</span>
       {sent
         ? <span className="text-slate-500">A link to change it is on its way to your email.</span>
-        : <button className="text-brand-600 hover:underline" onClick={() => void send()}>Change it</button>}
+        : <button className="text-link hover:underline" onClick={() => void send()}>Change it</button>}
     </div>
   );
 }

@@ -93,7 +93,7 @@ export function ClientsPanel() {
               return (
                 <tr key={r.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setOpenId(r.id)}>
                   <td className="table-cell">
-                    <button className="font-medium text-left text-brand-700 hover:underline" onClick={() => setOpenId(r.id)}>
+                    <button className="font-medium text-left text-link hover:underline" onClick={() => setOpenId(r.id)}>
                       {r.company_name}
                     </button>
                     {r.negative_list && <span className="badge-red ml-2">negative list</span>}

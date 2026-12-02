@@ -93,7 +93,7 @@ export function JobsPage() {
             {jobs.map(job => (
               <tr key={job.id} className="hover:bg-slate-50 transition-colors">
                 <td className="table-cell">
-                  <Link to={`/jobs/${job.id}`} className="font-medium text-brand-600 hover:text-brand-700 hover:underline">{job.name}</Link>
+                  <Link to={`/jobs/${job.id}`} className="font-medium text-link hover:text-link-hover hover:underline">{job.name}</Link>
                   <p className="text-xs text-slate-500 mt-0.5">{job.job_number}</p>
                 </td>
                 <td className="table-cell text-slate-600">{job.customer_name ?? '—'}</td>
