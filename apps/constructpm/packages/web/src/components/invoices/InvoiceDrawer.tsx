@@ -19,7 +19,7 @@ import { InvoiceActionModal, type ActionInvoice } from './InvoiceActionModal';
 import { RequestFundingModal } from '../RequestFundingModal';
 
 interface InvoiceDetail extends ActionInvoice {
-  job_id: string | null; job_name: string | null; job_number: string | null;
+  job_id: string | null; job_name: string | null; job_number: string | null; customer_id?: string | null;
   contract_reference: string | null; source: 'client' | 'one_source';
   funded_id: string | null; funded_on: string | null;
   issue_date: string; due_date: string; paid_amount: string | number;
@@ -387,7 +387,8 @@ export function InvoiceDrawer({ invoiceId, fundingStatus, onClose }: {
       {action && inv && <InvoiceActionModal invoice={inv} action={action} onClose={() => setAction(null)} />}
       {requesting && inv && (
         <RequestFundingModal
-          invoice={{ id: inv.id, invoice_number: inv.invoice_number, total: inv.total, customer_name: inv.customer_name ?? undefined }}
+          invoice={{ id: inv.id, invoice_number: inv.invoice_number, total: inv.total, customer_name: inv.customer_name ?? undefined,
+                    customer_id: inv.customer_id ?? null }}
           onClose={() => { setRequesting(false); refresh(); }}
         />
       )}

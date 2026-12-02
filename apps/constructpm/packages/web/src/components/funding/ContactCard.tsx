@@ -5,11 +5,13 @@ import type { FundingTerms } from '../../lib/estimate';
  * A person, not a form: One Source's contact (set in the console) with a
  * "Book a call" link. Nothing renders until the console has a name.
  */
-export function ContactCard({ contact, tone = 'app', onBook, heading = 'Prefer to talk it through?' }: {
+export function ContactCard({ contact, tone = 'app', onBook, heading = 'Prefer to talk it through?', message }: {
   contact: FundingTerms['contact'] | undefined;
   tone?: 'app' | 'web';
   onBook?: () => void;
   heading?: string;
+  /** Instead of the prospect's line ("…whether it's right for you"). */
+  message?: string;
 }) {
   if (!contact?.name) return null;
   const initials = contact.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
@@ -27,13 +29,13 @@ export function ContactCard({ contact, tone = 'app', onBook, heading = 'Prefer t
         </div>
       </div>
       <p className="text-sm text-slate-600 mt-3">
-        Talk to {first} directly — what it would cost on your invoices, how fast, and whether it’s right for you.
+        {message ?? `Talk to ${first} directly — what it would cost on your invoices, how fast, and whether it’s right for you.`}
       </p>
       <div className="mt-4 flex flex-col gap-2">
         {contact.booking_url && (
           <a href={contact.booking_url} target="_blank" rel="noopener noreferrer" onClick={onBook}
              className={`${tone === 'web' ? 'btn-os' : 'btn-primary'} justify-center`}>
-            <CalendarClock className="w-4 h-4" /> Book a call with {first}
+            <CalendarClock className="w-4 h-4" /> {message ? 'Book a call' : `Book a call with ${first}`}
           </a>
         )}
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">

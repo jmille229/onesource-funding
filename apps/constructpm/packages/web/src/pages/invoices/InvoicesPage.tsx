@@ -20,6 +20,7 @@ import { InvoiceActionModal, type ActionInvoice } from '../../components/invoice
 import { RequestFundingModal } from '../../components/RequestFundingModal';
 
 interface InvoiceRow extends ActionInvoice {
+  customer_id?: string | null;
   job_name: string | null;
   job_number: string | null;
   contract_reference: string | null;
@@ -414,7 +415,7 @@ export function InvoicesPage() {
       {fundingFor && (
         <RequestFundingModal
           invoice={{ id: fundingFor.id, invoice_number: fundingFor.invoice_number, total: fundingFor.total,
-                     customer_name: fundingFor.customer_name ?? undefined }}
+                     customer_name: fundingFor.customer_name ?? undefined, customer_id: fundingFor.customer_id ?? null }}
           onClose={() => setFundingFor(null)}
         />
       )}

@@ -12,6 +12,9 @@ import { FundingApplicationCard } from '../../components/FundingApplicationCard'
 import { QuickEstimate } from '../../components/funding/QuickEstimate';
 import { ContactCard } from '../../components/funding/ContactCard';
 import { Proof } from '../../components/funding/Proof';
+import { YourTerms } from '../../components/funding/YourTerms';
+import { RequestTimeline } from '../../components/funding/RequestTimeline';
+import { useClientTerms } from '../../lib/fees';
 import { useFundingTerms, nearestDays, onceToday, feeFromText, type EstimateAnswers } from '../../lib/estimate';
 import { FUNDING_BADGE, FUNDING_LABEL, downloadAttachment, useInvoiceSummary } from '../../lib/invoices';
 import { advanceRange, ADVANCE_RATE_TEXT, FUNDING_TERMS, MIN_PAID_FOR_AVERAGE, RECOURSE_NOTE } from '../../lib/funding';
@@ -155,6 +158,8 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
   const readyCount = sm?.eligible_count ?? 0;
   const readyTotal = sm?.eligible_amount ?? 0;
   const approaching = Number(summary.approaching_recourse ?? 0);
+  const { data: terms } = useClientTerms();
+  const { data: contact } = useFundingTerms(api, '/apply/terms');
 
   return (
     <>
@@ -226,6 +231,14 @@ function Overview({ summary, onOpen }: { summary: Summary; onOpen: (invoiceId: s
         the difference. It updates daily while an invoice is outstanding.
       </p>
 
+      {terms && (
+        <div className="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 mt-8 items-start">
+          <YourTerms terms={terms} />
+          <ContactCard contact={contact?.contact} heading="Questions about your account?"
+                       message="An invoice, a payment, or your terms — talk to a person at One Source." />
+        </div>
+      )}
+
       <OnboardingDocuments />
     </>
   );
@@ -265,15 +278,19 @@ function FundingLimitCard({ limit, used, available }: { limit: number; used: num
 interface FundingRequestRow {
   id: string; invoice_id: string; invoice_number: string | null; customer_name: string | null;
   requested_amount: string; status: string; requested_at: string; reviewed_at: string | null;
-  decline_reason: string | null;
+  decline_reason: string | null; review_started_at: string | null;
+  funded_at: string | null; funded_on: string | null; funded_amount: string | null;
 }
 
 /** Requests not yet turned into an advance: waiting on One Source, or recently declined. */
 function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
   const qc = useQueryClient();
   const cutoff = Date.now() - 60 * 86400_000;
+  // In flight; declined in the last 60 days; and funded in the last two weeks, so the timeline is seen through.
+  const recent = Date.now() - 14 * 86400_000;
   const rows = all.filter((r) => ['submitted', 'under_review'].includes(r.status)
-    || (r.status === 'declined' && Date.parse(r.reviewed_at ?? r.requested_at) >= cutoff));
+    || (r.status === 'declined' && Date.parse(r.reviewed_at ?? r.requested_at) >= cutoff)
+    || (r.status === 'approved' && Date.parse(r.funded_at ?? r.reviewed_at ?? r.requested_at) >= recent));
   if (!rows.length) return null;
 
   const withdraw = async (id: string) => {
@@ -292,14 +309,13 @@ function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
     <section className="mb-8">
       <h2 className="text-base font-semibold text-slate-900 mb-3">Funding requests</h2>
       <div className="card overflow-x-auto relative">
-        <table className="w-full min-w-[40rem]">
+        <table className="w-full min-w-[44rem]">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="table-header">Invoice</th>
               <th className="table-header">Agency</th>
               <th className="table-header text-right">Amount</th>
-              <th className="table-header">Requested</th>
-              <th className="table-header">Status</th>
+              <th className="table-header">Progress</th>
               <th className="table-header"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -309,11 +325,13 @@ function FundingRequests({ rows: all }: { rows: FundingRequestRow[] }) {
                 <td className="table-cell font-mono font-medium">{r.invoice_number ?? '—'}</td>
                 <td className="table-cell">{r.customer_name ?? '—'}</td>
                 <td className="table-cell text-right tabular-nums">{formatCurrency(r.requested_amount)}</td>
-                <td className="table-cell text-slate-500">{formatDate(r.requested_at)}</td>
                 <td className="table-cell-wrap">
-                  <span className={FUNDING_BADGE[r.status] ?? 'badge-gray'}>{FUNDING_LABEL[r.status] ?? r.status}</span>
+                  <RequestTimeline r={r} />
                   {r.status === 'declined' && r.decline_reason && (
-                    <p className="text-xs text-slate-600 mt-1 max-w-xs">{r.decline_reason}</p>
+                    <p className="text-xs text-slate-600 mt-1.5 max-w-xs">{r.decline_reason}</p>
+                  )}
+                  {r.status === 'approved' && r.funded_amount && (
+                    <p className="text-xs text-emerald-700 mt-1.5">{formatCurrency(r.funded_amount)} sent to you</p>
                   )}
                 </td>
                 <td className="table-cell text-right">

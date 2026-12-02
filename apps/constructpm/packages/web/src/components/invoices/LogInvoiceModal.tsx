@@ -42,7 +42,7 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
     due_date: '', notes: '', fund_now: fund,
   });
   // The invoice just logged, when it goes straight on to funding.
-  const [toFund, setToFund] = useState<{ id: string; invoice_number: string; total: string | number; customer_name?: string } | null>(null);
+  const [toFund, setToFund] = useState<{ id: string; invoice_number: string; total: string | number; customer_name?: string; customer_id?: string | null } | null>(null);
   const canFund = canSeeFunding(role) && (funding.isActive || funding.isProspect);
   const [itemize, setItemize] = useState(false);
   const [items, setItems] = useState([{ description: '', quantity: '1', unit_price: '' }]);
@@ -135,7 +135,7 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
             })) }
           : { amount }),
       });
-      const created = r.data.data as { id: string; invoice_number: string; total: string };
+      const created = r.data.data as { id: string; invoice_number: string; total: string; customer_id?: string | null };
       if (file) {
         try {
           await uploadInvoiceDocument(created.id, 'invoice_as_submitted', file);
@@ -147,7 +147,7 @@ export function LogInvoiceModal({ onClose, defaultJobId, fund = false }: {
       if (form.job_id) qc.invalidateQueries({ queryKey: ['jobs'] });
       if (form.stage === 'approved' && form.fund_now && canFund) {
         toast.success('Invoice logged — now the funding request');
-        setToFund({ id: created.id, invoice_number: created.invoice_number, total: created.total });
+        setToFund({ id: created.id, invoice_number: created.invoice_number, total: created.total, customer_id: created.customer_id ?? null });
         return;
       }
       toast.success('Invoice logged');

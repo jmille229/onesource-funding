@@ -279,8 +279,12 @@ factoringRouter.get('/requests', requireRole(...FINANCE_ROLES), asyncHandler(asy
   const db = createRlsClient(readPool, req.auth.companyId);
   const r = await db.query(
     `SELECT fr.*, (SELECT COUNT(*) FROM file_attachments fa
-                    WHERE fa.entity_type = 'funding_request' AND fa.entity_id = fr.id) AS document_count
+                    WHERE fa.entity_type = 'funding_request' AND fa.entity_id = fr.id) AS document_count,
+            f.advanced_on AS funded_on, f.advance_amount AS funded_amount,
+            (SELECT MIN(e.created_at) FROM factoring_events e
+              WHERE e.factored_invoice_id = f.id AND e.event_type = 'advance') AS funded_at
        FROM funding_requests fr
+       LEFT JOIN factored_invoices f ON f.id = fr.factored_invoice_id
       ORDER BY fr.requested_at DESC
       LIMIT $1`,
     [parsePagination(req.query, { defaultPerPage: 500, maxPerPage: 1000 }).limit]);
@@ -458,6 +462,37 @@ factoringRouter.get('/estimate-inputs', requireRole(...FINANCE_ROLES), asyncHand
     agencies: ag.rows.map((r) => r.name),
     typical_days_to_pay: paid >= 3 && pay.rows[0]?.days !== null ? Number(pay.rows[0]!.days) : null,
   } });
+}));
+
+/**
+ * GET /api/factoring/terms — a client's own terms (advance rate, recourse
+ * days, fee tiers, limit) and, for estimating a fee before requesting, how
+ * long each agency has taken from approval to payment (last 12 months).
+ */
+factoringRouter.get('/terms', requireRole(...FINANCE_ROLES), asyncHandler(async (req, res) => {
+  const db = createRlsClient(readPool, req.auth.companyId);
+  const [t, pace] = await Promise.all([
+    db.query<{ advance_rate_pct: string; recourse_days: number; tier_mode: string; credit_limit: string | null;
+               tiers: { from_day: number; to_day: number | null; fee_pct: number }[] }>(`SELECT * FROM client_fee_terms()`),
+    db.query<{ customer_id: string | null; days: string; n: string }>(
+      `WITH paid AS (
+         SELECT i.customer_id, MAX(p.paid_on) - i.approved_on AS days
+           FROM invoices i JOIN invoice_payments p ON p.invoice_id = i.id
+          WHERE i.status = 'paid' AND i.deleted_at IS NULL AND i.approved_on IS NOT NULL
+          GROUP BY i.id, i.customer_id, i.approved_on HAVING MAX(p.paid_on) >= CURRENT_DATE - 365)
+       SELECT customer_id, ROUND(AVG(GREATEST(days, 0))) days, COUNT(*) n FROM paid GROUP BY ROLLUP (customer_id)`),
+  ]);
+  const row = t.rows[0];
+  const overall = pace.rows.find((r) => r.customer_id === null && Number(r.n) >= 3);
+  res.json({ data: row ? {
+    advance_rate_pct: Number(row.advance_rate_pct), recourse_days: row.recourse_days, tier_mode: row.tier_mode,
+    credit_limit: row.credit_limit === null ? null : Number(row.credit_limit),
+    tiers: row.tiers.map((x) => ({ from_day: x.from_day, to_day: x.to_day, fee_pct: Number(x.fee_pct) })),
+    approval_to_paid: {
+      overall: overall ? Number(overall.days) : null,
+      by_agency: Object.fromEntries(pace.rows.filter((r) => r.customer_id && Number(r.n) >= 2).map((r) => [r.customer_id, Number(r.days)])),
+    },
+  } : null });
 }));
 
 /** POST /api/factoring/funnel — a step on the way into funding (looked, estimated, booked a call). */
