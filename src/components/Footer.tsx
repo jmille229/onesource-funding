@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { APP_URL } from "@/lib/links";
 import { Facebook, Twitter, Linkedin, Instagram, Youtube, Mail, Phone } from "lucide-react";
 import { CONTACT } from "@/lib/contact";
 
@@ -79,6 +80,11 @@ const Footer = () => (
               </a>
             </li>
           </ul>
+
+          {/* The software has its own site; one quiet line points to it. */}
+          <a href={APP_URL} className="block text-primary-foreground/70 text-sm hover:text-accent transition-colors mb-5">
+            Track your government invoices free with <span className="font-semibold text-primary-foreground">One Source Ledger</span> &rarr;
+          </a>
 
           <div className="flex gap-3">
             {socialLinks.map((s) => (

@@ -118,7 +118,7 @@ fi
 
 echo; echo "6. Monitoring"
 set_ SENTRY_DSN && ok "error tracking on" || no "SENTRY_DSN not set" "free project at sentry.io (Node.js), paste its DSN, ./infra/deploy.sh"
-warn "Can't check this one: an uptime monitor on https://${DOMAIN:-app.os-funding.com}/health/ready"
+warn "Can't check this one: an uptime monitor on https://${DOMAIN:-ledger.os-funding.com}/health/ready"
 
 echo; echo "7. Server hardening"
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then ok "firewall on"; else no "firewall off" "sudo ./infra/harden.sh, then --apply"; fi

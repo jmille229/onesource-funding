@@ -42,7 +42,7 @@ export function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-os-navy-dark px-4">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-8">
-          <LedgerMark tone="dark" size="lg" />
+          <Link to="/" aria-label="One Source Ledger home"><LedgerMark tone="dark" size="lg" /></Link>
         </div>
 
         <div className="card p-8">

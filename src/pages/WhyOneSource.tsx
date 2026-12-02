@@ -3,6 +3,7 @@ import {
   Landmark, ClipboardCheck, Zap, ListChecks, Scale, LayoutDashboard, Phone, BadgeCheck,
 } from "lucide-react";
 import ContentPage, { H2, P, TextLink } from "@/components/ContentPage";
+import { APP_URL } from "@/lib/links";
 import { CONTACT } from "@/lib/contact";
 
 /**
@@ -73,12 +74,13 @@ const REASONS: Array<{ icon: ComponentType<{ className?: string }>; title: strin
   },
   {
     icon: LayoutDashboard,
-    title: "Free software to run your jobs",
+    title: "Free invoice tracking",
     body: (
       <>
-        Every contractor gets free access to our project and invoice management
-        software — jobs, budgets, invoices and subcontractor paperwork in one place. You don&rsquo;t have to fund a single invoice to use it.{" "}
-        <TextLink to="/software">Take a look.</TextLink>
+        One Source Ledger, our free invoice tracker, shows where every invoice stands with
+        every agency &mdash; and it&rsquo;s where our clients request funding in a click. You
+        don&rsquo;t have to fund a single invoice to use it.{" "}
+        <TextLink to={APP_URL}>See One Source Ledger.</TextLink>
       </>
     ),
   },

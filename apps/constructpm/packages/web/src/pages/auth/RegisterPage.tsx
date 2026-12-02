@@ -54,13 +54,13 @@ export function RegisterPage() {
     <div className="min-h-screen flex items-center justify-center bg-os-navy-dark px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="flex justify-center mb-8">
-          <LedgerMark tone="dark" size="lg" />
+          <Link to="/" aria-label="One Source Ledger home"><LedgerMark tone="dark" size="lg" /></Link>
         </div>
 
         <div className="card p-8">
           <h1 className="text-xl font-bold text-slate-900 mb-1">Create your company</h1>
           <p className="text-sm text-slate-500 mb-6">
-            Sets up your workspace and makes you its owner.
+            Free, no credit card. Sets up your company’s workspace and makes you its owner.
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-4">

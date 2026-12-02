@@ -6,7 +6,22 @@ reverse proxy run from `docker-compose.prod.yml`. Uploaded files go to a managed
 storage bucket and backups to another, both encrypted (see "File storage" and
 "Backups"). Before real customers: work through the **Launch checklist** below.
 
-Target: **https://app.os-funding.com** (swap in your own domain anywhere you see it).
+Target: **https://ledger.os-funding.com** (swap in your own domain anywhere you see it).
+
+> **Moving an existing server from app.os-funding.com.** The software's address
+> is now `ledger.os-funding.com`, with its own landing page; the old address
+> forwards there, path and all. On the server:
+>
+> 1. Add a DNS **A record** for `ledger` → the VPS's IP. Keep the `app` record.
+> 2. In `.env.production`, set `DOMAIN=ledger.os-funding.com` and add
+>    `LEGACY_DOMAIN=app.os-funding.com`.
+> 3. Deploy (`./infra/deploy.sh`). Caddy gets the new certificate itself.
+>
+> Everyone signs in once more on the new address (sign-ins belong to an
+> address). Links in emails, invites and unsubscribes use the new address
+> from then on. If you ever reconnect the Google mailbox, first add
+> `https://ledger.os-funding.com/api/mail/google/callback` to the OAuth
+> client's redirect URIs (see "Email" below).
 
 ---
 
@@ -14,7 +29,7 @@ Target: **https://app.os-funding.com** (swap in your own domain anywhere you see
 
 - A VPS with **2 vCPU / 4 GB RAM** or better, running Ubuntu 22.04/24.04.
 - A **domain** with a DNS **A record** pointing at the VPS's public IP.
-  For `app.os-funding.com`, add an A record for `app` → `<your-vps-ip>`.
+  For `ledger.os-funding.com`, add an A record for `ledger` → `<your-vps-ip>`.
 - Ports **80** and **443** open in the firewall.
 
 ---
@@ -107,7 +122,7 @@ Watch it come up:
 docker compose --env-file .env.production -f docker-compose.prod.yml logs -f
 ```
 
-Give Caddy a minute to obtain the TLS cert, then visit **https://app.os-funding.com**.
+Give Caddy a minute to obtain the TLS cert, then visit **https://ledger.os-funding.com**.
 
 ---
 
@@ -115,7 +130,7 @@ Give Caddy a minute to obtain the TLS cert, then visit **https://app.os-funding.
 
 ```bash
 # API health (through Caddy, over HTTPS)
-curl https://app.os-funding.com/health
+curl https://ledger.os-funding.com/health
 
 # container status — all 'running'/'healthy' except createbuckets ('exited (0)')
 docker compose --env-file .env.production -f docker-compose.prod.yml ps
@@ -184,7 +199,7 @@ echo "FACTORING_ADMIN_PASSWORD=$(openssl rand -hex 24)" >> .env.production
 ./infra/create-operator.sh ops@os-funding.com "Jane Doe"
 ```
 
-Sign in at `https://app.os-funding.com/admin`. Operator credentials are entirely
+Sign in at `https://ledger.os-funding.com/admin`. Operator credentials are entirely
 separate from client logins: different table, different token audience, and a
 database role that can reach the factoring tables and nothing else — not jobs,
 budgets, daily logs or subcontracts.
@@ -269,7 +284,7 @@ to **send only**: it can't read the mailbox.
    only os-funding.com accounts can use it, and Google doesn't need to review it.
 4. **Clients → Create client**: type **Web application**, name "One Source
    app", and under **Authorized redirect URIs** add exactly
-   `https://app.os-funding.com/api/mail/google/callback` → **Create**.
+   `https://ledger.os-funding.com/api/mail/google/callback` → **Create**.
 5. Copy the **Client ID** and **Client secret** into your password manager
    straight away; Google may not show the secret again.
 
@@ -407,7 +422,7 @@ then `./infra/restore.sh db …` and, if files lived on MinIO, `restore.sh files
 ### Monitoring
 
 - **Uptime:** an external check (UptimeRobot, Better Stack, Healthchecks — all
-  have free tiers) on `https://app.os-funding.com/health/ready` and
+  have free tiers) on `https://ledger.os-funding.com/health/ready` and
   `https://apply.os-funding.com/`, alerting you by email/SMS. `/health/ready`
   answers 200 only when the app can reach its database (the page itself
   always answers, so don't monitor `/` on this host).
