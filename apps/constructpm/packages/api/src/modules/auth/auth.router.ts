@@ -3,6 +3,7 @@ import { z } from 'zod';
 import argon2 from 'argon2';
 import { randomUUID, createHash } from 'crypto';
 import { readPool, writePool, withTransaction, createRlsClient } from '../../lib/db.js';
+import { rotateRefreshToken } from '../../lib/refresh-tokens.js';
 import {
   asyncHandler, authRateLimit, refreshRateLimit, authenticate, validate, logger,
 } from '../../middleware/index.js';
@@ -126,49 +127,20 @@ authRouter.post(
       return;
     }
 
-    const hash = createHash('sha256').update(raw).digest('hex');
-    // Cross-tenant lookup via SECURITY DEFINER (no tenant context on refresh).
-    const tokenRes = await readPool.query(`SELECT * FROM auth_find_refresh_token($1)`, [hash]);
-    const token = tokenRes.rows[0] as Record<string, unknown> | undefined;
-
-    if (
-      !token ||
-      token['is_revoked'] ||
-      token['replaced_by'] ||
-      new Date(String(token['absolute_expiry'])) < new Date()
-    ) {
-      // Token reuse detected — revoke entire family (refresh token rotation)
-      if (token?.['family_id']) {
-        await withTransaction(String(token['company_id']), async (client) => {
-          await client.query(
-            `UPDATE refresh_tokens SET is_revoked = true WHERE family_id = $1`,
-            [token['family_id']]
-          );
-        });
-      }
+    // Rotation, reuse detection and the grace for lost responses: lib/refresh-tokens.ts.
+    const result = await rotateRefreshToken(raw);
+    if (result.status === 'rejected') {
       res.clearCookie('refresh_token', { path: '/api/auth' });
       res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired session' });
       return;
     }
+    const { token, raw: newRaw } = result;
+    if (result.verdict === 'grace') logger.info({ user_id: token.user_id }, 'refresh token reused within grace window');
 
     const newAccess = signAccessToken({
-      userId: String(token['user_id']),
-      companyId: String(token['company_id']),
-      role: token['role'] as never,
-    });
-
-    const newRaw = randomUUID() + randomUUID();
-    const newHash = createHash('sha256').update(newRaw).digest('hex');
-    await withTransaction(String(token['company_id']), async (client) => {
-      const newTok = await client.query<{ id: string }>(
-        `INSERT INTO refresh_tokens (company_id, user_id, token_hash, family_id, absolute_expiry)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-        [token['company_id'], token['user_id'], newHash, token['family_id'], token['absolute_expiry']]
-      );
-      await client.query(`UPDATE refresh_tokens SET replaced_by = $1 WHERE id = $2`, [
-        newTok.rows[0]!.id,
-        token['id'],
-      ]);
+      userId: token.user_id,
+      companyId: token.company_id,
+      role: token.role as never,
     });
 
     res.cookie('refresh_token', newRaw, COOKIE_OPTS);
