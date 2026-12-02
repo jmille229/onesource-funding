@@ -13,6 +13,7 @@ import { useFundingAccount, advanceRange, dismiss, dismissedRecently } from '../
 import { useWorkspace } from '../components/layout/AppLayout';
 import { InvoiceDrawer } from '../components/invoices/InvoiceDrawer';
 import { leftToBill, billedPct } from '../lib/jobs';
+import { SetupChecklist } from '../components/SetupChecklist';
 
 interface InvoiceRow {
   id: string; invoice_number: string; customer_name: string | null; status: string;
@@ -69,6 +70,7 @@ export function DashboardPage() {
   if (n('draft_count')) attention.push({ key: 'drafts', icon: FileEdit, tone: 'text-slate-500',
     text: `${n('draft_count')} not submitted yet`, sub: 'Mark them submitted once billed', to: '/invoices?status=draft' });
 
+  const showFundingBanner = funding.isProspect && n('approved_unfunded_amount') > 0 && !bannerHidden;
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
@@ -81,8 +83,10 @@ export function DashboardPage() {
         </p>
       </div>
 
+      <SetupChecklist fundingPromptShown={showFundingBanner} />
+
       {/* The way in, for a company that doesn't factor yet. */}
-      {funding.isProspect && n('approved_unfunded_amount') > 0 && !bannerHidden && (
+      {showFundingBanner && (
         <div className="relative">
         <button className="absolute top-2 right-2 z-10 p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white/70"
                 aria-label="Hide for now" onClick={() => { dismiss('get-paid-banner'); setBannerHidden(true); }}>

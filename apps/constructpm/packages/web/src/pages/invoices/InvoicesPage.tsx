@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, FileText, Search, Banknote, Paperclip, Lock, ArrowRight, X } from 'lucide-react';
+import { Plus, FileText, Search, Banknote, Paperclip, Lock, ArrowRight, X, Upload } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, formatCurrency, formatDate } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth.store';
@@ -14,6 +14,7 @@ import {
 const PAGE_SIZE = 100;
 import { useFundingAccount, advanceRange, ADVANCE_RATE_TEXT, MIN_PAID_FOR_AVERAGE, dismiss, dismissedRecently } from '../../lib/funding';
 import { LogInvoiceModal } from '../../components/invoices/LogInvoiceModal';
+import { InvoiceImportModal } from '../../components/invoices/InvoiceImportModal';
 import { InvoiceDrawer } from '../../components/invoices/InvoiceDrawer';
 import { InvoiceActionModal, type ActionInvoice } from '../../components/invoices/InvoiceActionModal';
 import { RequestFundingModal } from '../../components/RequestFundingModal';
@@ -74,6 +75,7 @@ export function InvoicesPage() {
   const funding = useFundingAccount();
   // Jobs are a project-tools idea: with them off, an invoice shows its contract.
   const [showNew, setShowNew] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [quick, setQuick] = useState<{ invoice: InvoiceRow; action: InvoiceAction } | null>(null);
   const [fundingFor, setFundingFor] = useState<InvoiceRow | null>(null);
@@ -82,6 +84,11 @@ export function InvoicesPage() {
   // ?view=eligible and ?status=returned etc., so the dashboard and the
   // Funding page can link straight to a filtered list.
   const [params] = useSearchParams();
+  // ?import=1 / ?new=1 — the getting-started list links straight to the import or the form.
+  useEffect(() => {
+    if (params.get('import') === '1') setShowImport(true);
+    if (params.get('new') === '1') setShowNew(true);
+  }, [params]);
   const [statusFilter, setStatusFilter] = useState(() =>
     STATUS_FILTERS.some((f) => f.value === params.get('status')) ? params.get('status')! : '');
   const [view, setView] = useState<FundingView>(() => {
@@ -152,9 +159,14 @@ export function InvoicesPage() {
           </p>
         </div>
         {canEditInvoices(role) && (
-          <button onClick={() => setShowNew(true)} className="btn-primary btn-sm">
-            <Plus className="w-4 h-4" /> Log invoice
-          </button>
+          <div className="flex gap-2">
+            <button onClick={() => setShowImport(true)} className="btn-secondary btn-sm">
+              <Upload className="w-4 h-4" /> Import
+            </button>
+            <button onClick={() => setShowNew(true)} className="btn-primary btn-sm">
+              <Plus className="w-4 h-4" /> Log invoice
+            </button>
+          </div>
         )}
       </div>
 
@@ -297,9 +309,14 @@ export function InvoicesPage() {
                     </p>
                   )}
                   {!anyInvoices && canEditInvoices(role) && (
-                    <button onClick={() => setShowNew(true)} className="btn-primary btn-sm mt-4">
-                      <Plus className="w-4 h-4" /> Log your first invoice
-                    </button>
+                    <div className="mt-4 flex flex-col sm:flex-row gap-2 justify-center">
+                      <button onClick={() => setShowImport(true)} className="btn-primary btn-sm">
+                        <Upload className="w-4 h-4" /> Import from a spreadsheet
+                      </button>
+                      <button onClick={() => setShowNew(true)} className="btn-secondary btn-sm">
+                        <Plus className="w-4 h-4" /> Log one invoice
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -389,6 +406,7 @@ export function InvoicesPage() {
       )}
 
       {showNew && <LogInvoiceModal onClose={() => setShowNew(false)} />}
+      {showImport && <InvoiceImportModal onClose={() => setShowImport(false)} />}
       {openId && (
         <InvoiceDrawer invoiceId={openId} fundingStatus={fundingByInvoice[openId]} onClose={() => setOpenId(null)} />
       )}

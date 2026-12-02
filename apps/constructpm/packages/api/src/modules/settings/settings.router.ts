@@ -118,6 +118,26 @@ settingsRouter.patch(
   })
 );
 
+// GET /api/settings/setup-status — what the dashboard's getting-started list checks off.
+settingsRouter.get(
+  '/setup-status',
+  asyncHandler(async (req, res) => {
+    const db = createRlsClient(readPool, req.auth.companyId);
+    const r = await db.query<{ company_details: boolean; invoices: number; paid_with_dates: number; open_invoices: number; agencies: number }>(
+      `SELECT (SELECT COALESCE(NULLIF(trim(address_line1), ''), NULLIF(trim(phone), '')) IS NOT NULL
+                 FROM companies WHERE id = $1)                                               AS company_details,
+              (SELECT COUNT(*)::int FROM invoices WHERE deleted_at IS NULL AND status <> 'void') AS invoices,
+              (SELECT COUNT(DISTINCT p.invoice_id)::int FROM invoice_payments p
+                 JOIN invoices i ON i.id = p.invoice_id
+                WHERE i.deleted_at IS NULL AND i.status = 'paid')                            AS paid_with_dates,
+              (SELECT COUNT(*)::int FROM invoices
+                WHERE deleted_at IS NULL AND status IN ('sent','viewed','approved','partially_paid','overdue')) AS open_invoices,
+              (SELECT COUNT(*)::int FROM contacts WHERE deleted_at IS NULL)                  AS agencies`,
+      [req.auth.companyId]);
+    res.json({ data: r.rows[0] });
+  })
+);
+
 // GET /api/settings/users
 settingsRouter.get(
   '/users',
